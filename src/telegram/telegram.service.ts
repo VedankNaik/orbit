@@ -8,6 +8,9 @@ import { ConfigService } from '@nestjs/config';
 import { Telegraf } from 'telegraf';
 import type { Env } from '../config/env.validation.js';
 
+// Telegram rejects a message text longer than this.
+const MAX_MESSAGE_LENGTH = 4096;
+
 @Injectable()
 export class TelegramService
   implements OnApplicationBootstrap, OnApplicationShutdown
@@ -27,8 +30,11 @@ export class TelegramService
     );
   }
 
+  /** Sends `text`, as several messages if it's over Telegram's limit. */
   async send(text: string): Promise<void> {
-    await this.bot.telegram.sendMessage(this.chatId, text);
+    for (const part of splitMessage(text)) {
+      await this.bot.telegram.sendMessage(this.chatId, part);
+    }
   }
 
   /**
@@ -63,4 +69,25 @@ export class TelegramService
     }
     await this.polling;
   }
+}
+
+/**
+ * Splits text into parts within MAX_MESSAGE_LENGTH, at the last line break
+ * that fits, or mid-line when a single line is too long.
+ */
+function splitMessage(text: string): string[] {
+  const parts: string[] = [];
+  let rest = text;
+  while (rest.length > MAX_MESSAGE_LENGTH) {
+    let cut = rest.lastIndexOf('\n', MAX_MESSAGE_LENGTH);
+    if (cut <= 0) {
+      cut = MAX_MESSAGE_LENGTH;
+      // Never split a surrogate pair (e.g. an emoji) in two.
+      if (/[\uD800-\uDBFF]/.test(rest[cut - 1])) cut--;
+    }
+    parts.push(rest.slice(0, cut));
+    rest = rest.slice(rest[cut] === '\n' ? cut + 1 : cut);
+  }
+  parts.push(rest);
+  return parts;
 }

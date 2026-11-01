@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
+import { finishedOutput } from '../anthropic/finished-output.js';
 import type { Env } from '../config/env.validation.js';
 import { getJson } from '../http/get-json.js';
 import { TelegramService } from '../telegram/telegram.service.js';
@@ -108,13 +109,7 @@ export class BriefingService {
       .flatMap((block) => (block.type === 'text' ? [block.text] : []))
       .join('')
       .trim();
-    // Refusals and truncated replies would deliver a broken Briefing.
-    if (response.stop_reason !== 'end_turn' || !text) {
-      throw new Error(
-        `Claude returned no Briefing (stop_reason: ${response.stop_reason})`,
-      );
-    }
-    return text;
+    return finishedOutput(response, text, 'Briefing');
   }
 
   /**

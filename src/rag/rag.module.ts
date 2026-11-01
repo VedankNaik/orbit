@@ -5,6 +5,11 @@ import { AnthropicModule } from '../anthropic/anthropic.module.js';
 import type { Env } from '../config/env.validation.js';
 import { TelegramModule } from '../telegram/telegram.module.js';
 import { TelegramService } from '../telegram/telegram.service.js';
+import {
+  AnswerService,
+  withSources,
+  type RagAnswer,
+} from './answer.service.js';
 import { RagController } from './rag.controller.js';
 import { RagService } from './rag.service.js';
 import { VoyageService } from './voyage.service.js';
@@ -27,6 +32,7 @@ import { VoyageService } from './voyage.service.js';
       inject: [ConfigService],
     },
     VoyageService,
+    AnswerService,
     RagService,
   ],
 })
@@ -39,7 +45,7 @@ export class RagModule implements OnModuleInit {
   onModuleInit(): void {
     this.telegram.command('ask', async (question) => {
       if (!question) return this.telegram.send('Usage: /ask <question>');
-      let answer: string;
+      let answer: RagAnswer;
       try {
         answer = await this.rag.query(question);
       } catch (err) {
@@ -49,7 +55,7 @@ export class RagModule implements OnModuleInit {
         );
         throw err;
       }
-      await this.telegram.send(answer);
+      await this.telegram.send(withSources(answer));
     });
   }
 }

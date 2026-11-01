@@ -4,16 +4,11 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { ChromaClient } from 'chromadb';
+import { claudeMessage } from '../../test/fakes/claude.js';
 import { FakeChroma } from '../../test/fakes/fake-chroma.js';
+import { json } from '../../test/fakes/http.js';
 import { RagModule } from './rag.module.js';
 import { RagService } from './rag.service.js';
-
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
 
 /** Fake vector for a text, so tests can tell which text was embedded. */
 function vectorFor(text: string): number[] {
@@ -27,16 +22,7 @@ function claudeAnswer(
   answer: { answer: string; sources: string[] },
   stopReason = 'end_turn',
 ): Response {
-  return json({
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'claude-haiku-5-5',
-    content: [{ type: 'text', text: JSON.stringify(answer) }],
-    stop_reason: stopReason,
-    stop_sequence: null,
-    usage: { input_tokens: 100, output_tokens: 50 },
-  });
+  return json(claudeMessage(JSON.stringify(answer), stopReason));
 }
 
 /**
@@ -298,9 +284,10 @@ describe('RagService', () => {
       const rag = await createRag();
       await rag.ingest();
 
-      await expect(rag.query('What am I building?')).resolves.toBe(
-        'You are building Orbit.\n\nSources: ideas.md',
-      );
+      await expect(rag.query('What am I building?')).resolves.toEqual({
+        answer: 'You are building Orbit.',
+        sources: ['ideas.md'],
+      });
 
       expect(requestsTo(fetchMock, 'api.voyageai.com').at(-1)).toMatchObject({
         input: ['What am I building?'],
@@ -320,7 +307,7 @@ describe('RagService', () => {
       const vectors: Record<string, number[]> = { 'Any thoughts?': [1, 0] };
       for (let i = 0; i < 7; i++) {
         await writeNote(`note-${i}.md`, `Thought ${i}.`);
-        vectors[`Thought ${i}.`] = [1, i];
+        vectors[`Thought ${i}.`] = [10, i];
       }
       const fetchMock = stubApis({
         vectors,
@@ -346,9 +333,49 @@ describe('RagService', () => {
       });
       const rag = await createRag();
 
-      await expect(rag.query('What am I building?')).resolves.toBe(
-        "I don't have notes on that.",
-      );
+      await expect(rag.query('What am I building?')).resolves.toEqual({
+        answer: "I don't have notes on that.",
+        sources: [],
+      });
+      expect(requestsTo(fetchMock, 'api.anthropic.com')).toEqual([]);
+    });
+
+    it('gives Claude only chunks close enough to the question', async () => {
+      await writeNote('ideas.md', 'Build Orbit.');
+      await writeNote('recipes.md', 'Add salt.');
+      const fetchMock = stubApis({
+        // Cosine distance 0 from the question for Orbit, 1 for the recipe.
+        vectors: {
+          'What am I building?': [1, 0],
+          'Build Orbit.': [1, 0],
+          'Add salt.': [0, 1],
+        },
+        claude: () => claudeAnswer({ answer: 'Orbit.', sources: ['ideas.md'] }),
+      });
+      const rag = await createRag();
+      await rag.ingest();
+
+      await rag.query('What am I building?');
+
+      const [claude] = requestsTo(fetchMock, 'api.anthropic.com');
+      const prompt = JSON.stringify(claude.messages);
+      expect(prompt).toContain('Build Orbit.');
+      expect(prompt).not.toContain('Add salt.');
+    });
+
+    it('says it has no notes on that when no chunk is close, without asking Claude', async () => {
+      await writeNote('recipes.md', 'Add salt.');
+      const fetchMock = stubApis({
+        vectors: { 'What am I building?': [1, 0], 'Add salt.': [0, 1] },
+        claude: () => claudeAnswer({ answer: 'Made up.', sources: [] }),
+      });
+      const rag = await createRag();
+      await rag.ingest();
+
+      await expect(rag.query('What am I building?')).resolves.toEqual({
+        answer: "I don't have notes on that.",
+        sources: [],
+      });
       expect(requestsTo(fetchMock, 'api.anthropic.com')).toEqual([]);
     });
 
@@ -361,9 +388,10 @@ describe('RagService', () => {
       const rag = await createRag();
       await rag.ingest();
 
-      await expect(rag.query('What is my blood type?')).resolves.toBe(
-        "I don't have notes on that.",
-      );
+      await expect(rag.query('What is my blood type?')).resolves.toEqual({
+        answer: "I don't have notes on that.",
+        sources: [],
+      });
     });
 
     it('cites each retrieved note once and never a note it was not given', async () => {
@@ -379,10 +407,10 @@ describe('RagService', () => {
       const rag = await createRag();
       await rag.ingest();
 
-      await expect(rag.query('What am I working on?')).resolves.toBe(
-        'Orbit, then voice; the Briefing shipped.\n\n' +
-          'Sources: ideas.md, work/standup.md',
-      );
+      await expect(rag.query('What am I working on?')).resolves.toEqual({
+        answer: 'Orbit, then voice; the Briefing shipped.',
+        sources: ['ideas.md', 'work/standup.md'],
+      });
     });
 
     it('says it has no notes on that when Claude cites only notes it was not given', async () => {
@@ -394,9 +422,10 @@ describe('RagService', () => {
       const rag = await createRag();
       await rag.ingest();
 
-      await expect(rag.query('What am I building?')).resolves.toBe(
-        "I don't have notes on that.",
-      );
+      await expect(rag.query('What am I building?')).resolves.toEqual({
+        answer: "I don't have notes on that.",
+        sources: [],
+      });
     });
 
     it('fails rather than return a cut-off answer', async () => {

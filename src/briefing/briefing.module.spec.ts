@@ -3,7 +3,9 @@ import { ConfigModule } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Telegraf, Telegram } from 'telegraf';
-import type { Update } from 'telegraf/types';
+import { claudeMessage } from '../../test/fakes/claude.js';
+import { json } from '../../test/fakes/http.js';
+import { commandUpdate, fakeBotInfo } from '../../test/fakes/telegram.js';
 import { BriefingModule } from './briefing.module.js';
 
 const testEnv = {
@@ -21,12 +23,6 @@ const testEnv = {
 
 const summary = 'Weather\nSunny.\n\nNews\nQuiet day.\n\nCalendar\nFree.';
 
-function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 /** Stubs global fetch so every Briefing source and Claude answer. */
 function stubApis() {
   const responses: Record<string, unknown> = {
@@ -38,16 +34,7 @@ function stubApis() {
     'newsapi.org': { articles: [] },
     'oauth2.googleapis.com': { access_token: 'access-token' },
     'www.googleapis.com': { items: [] },
-    'api.anthropic.com': {
-      id: 'msg_1',
-      type: 'message',
-      role: 'assistant',
-      model: 'claude-haiku-5-5',
-      content: [{ type: 'text', text: summary }],
-      stop_reason: 'end_turn',
-      stop_sequence: null,
-      usage: { input_tokens: 100, output_tokens: 50 },
-    },
+    'api.anthropic.com': claudeMessage(summary),
   };
   vi.stubGlobal(
     'fetch',
@@ -55,20 +42,6 @@ function stubApis() {
       Promise.resolve(json(responses[new URL(input).host])),
     ),
   );
-}
-
-function commandUpdate(chatId: number, text: string): Update {
-  return {
-    update_id: 1,
-    message: {
-      message_id: 1,
-      date: 0,
-      chat: { id: chatId, type: 'private', first_name: 'User' },
-      from: { id: chatId, is_bot: false, first_name: 'User' },
-      text,
-      entities: [{ type: 'bot_command', offset: 0, length: text.length }],
-    },
-  };
 }
 
 describe('BriefingModule', () => {
@@ -123,15 +96,7 @@ describe('BriefingModule', () => {
 
     beforeEach(() => {
       bot = app.get(Telegraf);
-      bot.botInfo = {
-        id: 1,
-        is_bot: true,
-        first_name: 'Orbit',
-        username: 'orbit_bot',
-        can_join_groups: false,
-        can_read_all_group_messages: false,
-        supports_inline_queries: false,
-      };
+      fakeBotInfo(bot);
     });
 
     it('sends the Briefing to the configured chat', async () => {

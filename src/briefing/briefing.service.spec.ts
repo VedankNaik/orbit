@@ -2,6 +2,8 @@ import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { Telegram } from 'telegraf';
+import { claudeMessage } from '../../test/fakes/claude.js';
+import { json } from '../../test/fakes/http.js';
 import { BriefingModule } from './briefing.module.js';
 import { BriefingService } from './briefing.service.js';
 
@@ -38,13 +40,6 @@ function newsResponse(count: number) {
 
 type Route = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
-function json(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
 const failures: [string, Route][] = [
   ['responds with an error status', () => json({ message: 'nope' }, 500)],
   [
@@ -79,19 +74,6 @@ async function createBriefing(): Promise<BriefingService> {
     ],
   }).compile();
   return moduleRef.get(BriefingService);
-}
-
-function claudeMessage(text: string) {
-  return {
-    id: 'msg_1',
-    type: 'message',
-    role: 'assistant',
-    model: 'claude-haiku-5-5',
-    content: [{ type: 'text', text }],
-    stop_reason: 'end_turn',
-    stop_sequence: null,
-    usage: { input_tokens: 100, output_tokens: 50 },
-  };
 }
 
 const summary = [

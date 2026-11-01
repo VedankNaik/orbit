@@ -7,8 +7,10 @@ import { Logger, type INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { ChromaClient } from 'chromadb';
 import { Telegraf, Telegram } from 'telegraf';
-import type { Update } from 'telegraf/types';
+import { claudeMessage } from '../../test/fakes/claude.js';
 import { FakeChroma } from '../../test/fakes/fake-chroma.js';
+import { json } from '../../test/fakes/http.js';
+import { commandUpdate, fakeBotInfo } from '../../test/fakes/telegram.js';
 import { RagModule } from './rag.module.js';
 
 const answer = 'You are building Orbit.';
@@ -20,21 +22,9 @@ function stubApis() {
     vi.fn((input: string | URL, init?: RequestInit) => {
       if (new URL(input).host === 'api.anthropic.com') {
         return Promise.resolve(
-          json({
-            id: 'msg_1',
-            type: 'message',
-            role: 'assistant',
-            model: 'claude-haiku-5-5',
-            content: [
-              {
-                type: 'text',
-                text: JSON.stringify({ answer, sources: ['ideas.md'] }),
-              },
-            ],
-            stop_reason: 'end_turn',
-            stop_sequence: null,
-            usage: { input_tokens: 100, output_tokens: 50 },
-          }),
+          json(
+            claudeMessage(JSON.stringify({ answer, sources: ['ideas.md'] })),
+          ),
         );
       }
       const { input: texts } = JSON.parse(init?.body as string) as {
@@ -47,28 +37,6 @@ function stubApis() {
       );
     }),
   );
-}
-
-function json(body: unknown): Response {
-  return new Response(JSON.stringify(body), {
-    headers: { 'Content-Type': 'application/json' },
-  });
-}
-
-function commandUpdate(chatId: number, text: string): Update {
-  return {
-    update_id: 1,
-    message: {
-      message_id: 1,
-      date: 0,
-      chat: { id: chatId, type: 'private', first_name: 'User' },
-      from: { id: chatId, is_bot: false, first_name: 'User' },
-      text,
-      entities: [
-        { type: 'bot_command', offset: 0, length: text.split(' ')[0].length },
-      ],
-    },
-  };
 }
 
 describe('RagModule', () => {
@@ -130,14 +98,14 @@ describe('RagModule', () => {
   });
 
   describe('POST /rag/query', () => {
-    it('answers the question, citing its notes', async () => {
+    it('answers the question with the notes it cites', async () => {
       await request(app.getHttpServer()).post('/rag/ingest').expect(200);
 
       await request(app.getHttpServer())
         .post('/rag/query')
         .send({ question: 'What am I building?' })
         .expect(200)
-        .expect({ answer: `${answer}\n\nSources: ideas.md` });
+        .expect({ answer, sources: ['ideas.md'] });
     });
 
     it.each([{}, { question: '' }, { question: '  ' }, { question: 42 }])(
@@ -161,15 +129,7 @@ describe('RagModule', () => {
     beforeEach(async () => {
       await request(app.getHttpServer()).post('/rag/ingest').expect(200);
       bot = app.get(Telegraf);
-      bot.botInfo = {
-        id: 1,
-        is_bot: true,
-        first_name: 'Orbit',
-        username: 'orbit_bot',
-        can_join_groups: false,
-        can_read_all_group_messages: false,
-        supports_inline_queries: false,
-      };
+      fakeBotInfo(bot);
     });
 
     it('sends the answer to the configured chat', async () => {

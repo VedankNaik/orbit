@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { Telegraf, Telegram } from 'telegraf';
+import { fakeBotInfo } from '../../test/fakes/telegram.js';
 import { TelegramModule } from './telegram.module.js';
 import { TelegramService } from './telegram.service.js';
 
@@ -39,6 +40,13 @@ describe('TelegramService', () => {
     vi.restoreAllMocks();
   });
 
+  /** Texts of the messages sent, in order. */
+  function sentTexts(): string[] {
+    return (callApi.mock.calls as [string, { text: string }][])
+      .filter(([method]) => method === 'sendMessage')
+      .map(([, payload]) => payload.text);
+  }
+
   it('send() delivers the text to the configured chat', async () => {
     const moduleRef = await createModule();
 
@@ -48,6 +56,23 @@ describe('TelegramService', () => {
       'sendMessage',
       expect.objectContaining({ chat_id: '42', text: 'hello' }),
     );
+  });
+
+  it("send() splits text over Telegram's 4096-character limit at line breaks", async () => {
+    const moduleRef = await createModule();
+    const [a, b] = ['a', 'b'].map((ch) => ch.repeat(3000));
+
+    await moduleRef.get(TelegramService).send(`${a}\n${b}`);
+
+    expect(sentTexts()).toEqual([a, b]);
+  });
+
+  it('send() hard-splits a single line over the limit', async () => {
+    const moduleRef = await createModule();
+
+    await moduleRef.get(TelegramService).send('x'.repeat(5000));
+
+    expect(sentTexts()).toEqual(['x'.repeat(4096), 'x'.repeat(904)]);
   });
 
   it('launches the bot on bootstrap and stops it on shutdown', async () => {
@@ -86,15 +111,7 @@ describe('TelegramService', () => {
     await app.init();
 
     const bot = app.get(Telegraf);
-    bot.botInfo = {
-      id: 1,
-      is_bot: true,
-      first_name: 'Orbit',
-      username: 'orbit_bot',
-      can_join_groups: false,
-      can_read_all_group_messages: false,
-      supports_inline_queries: false,
-    };
+    fakeBotInfo(bot);
 
     await expect(
       bot.handleUpdate({

@@ -5,6 +5,7 @@ import {
   HttpCode,
   Post,
 } from '@nestjs/common';
+import type { RagAnswer } from './answer.service.js';
 import { RagService, type IngestResult } from './rag.service.js';
 
 @Controller('rag')
@@ -18,15 +19,13 @@ export class RagController {
     return this.rag.ingest();
   }
 
-  /** Answers a RAG Query from the notes. */
+  /** Answers a RAG Query from the notes, with the Notes it cites. */
   @Post('query')
   @HttpCode(200)
-  async query(
-    @Body('question') question: unknown,
-  ): Promise<{ answer: string }> {
+  async query(@Body('question') question: unknown): Promise<RagAnswer> {
     if (typeof question !== 'string' || !question.trim()) {
       throw new BadRequestException('question must be a non-empty string');
     }
-    return { answer: await this.rag.query(question) };
+    return this.rag.query(question);
   }
 }
