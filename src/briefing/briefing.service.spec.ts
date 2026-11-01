@@ -1,12 +1,14 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
+import { Telegram } from 'telegraf';
 import { BriefingModule } from './briefing.module.js';
 import { BriefingService } from './briefing.service.js';
 
 const testEnv = {
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
+  ANTHROPIC_API_KEY: 'anthropic-key',
   TZ: 'Asia/Kolkata',
   OPENWEATHER_API_KEY: 'weather-key',
   WEATHER_CITY: 'Pune',
@@ -65,21 +67,133 @@ function stubFetch(routes: Record<string, Route>) {
   return fetchMock;
 }
 
+async function createBriefing(): Promise<BriefingService> {
+  const moduleRef = await Test.createTestingModule({
+    imports: [
+      ConfigModule.forRoot({
+        isGlobal: true,
+        ignoreEnvFile: true,
+        load: [() => testEnv],
+      }),
+      BriefingModule,
+    ],
+  }).compile();
+  return moduleRef.get(BriefingService);
+}
+
+function claudeMessage(text: string) {
+  return {
+    id: 'msg_1',
+    type: 'message',
+    role: 'assistant',
+    model: 'claude-haiku-5-5',
+    content: [{ type: 'text', text }],
+    stop_reason: 'end_turn',
+    stop_sequence: null,
+    usage: { input_tokens: 100, output_tokens: 50 },
+  };
+}
+
+const summary = [
+  'Weather\nSunny in Pune, 28°C.',
+  'News\n1. Headline 1',
+  'Calendar\nNo events today.',
+].join('\n\n');
+
+describe('BriefingService.run()', () => {
+  let callApi: ReturnType<typeof vi.spyOn>;
+
+  beforeEach(() => {
+    callApi = vi
+      .spyOn(Telegram.prototype, 'callApi')
+      .mockResolvedValue({} as never);
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+  });
+
+  afterEach(() => {
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /**
+   * Stubs every API run() calls, with Claude returning the summary; `overrides`
+   * replaces individual hosts. Call before createBriefing(): the Anthropic
+   * client captures fetch when constructed.
+   */
+  function stubApis(overrides: Record<string, Route> = {}) {
+    return stubFetch({
+      'api.openweathermap.org': () => json(weatherResponse),
+      'newsapi.org': () => json(newsResponse(1)),
+      'oauth2.googleapis.com': () => json({ access_token: 'access-token' }),
+      'www.googleapis.com': () => json({ items: [] }),
+      'api.anthropic.com': () => json(claudeMessage(summary)),
+      ...overrides,
+    });
+  }
+
+  /** Requests the Anthropic SDK made, as parsed JSON bodies. */
+  function claudeRequests(fetchMock: ReturnType<typeof stubFetch>) {
+    return fetchMock.mock.calls
+      .filter(([input]) => new URL(input).host === 'api.anthropic.com')
+      .map(([, init]) => JSON.parse(init?.body as string));
+  }
+
+  it('summarises the day with Claude Haiku and sends it to Telegram', async () => {
+    const fetchMock = stubApis();
+    const briefing = await createBriefing();
+
+    await expect(briefing.run()).resolves.toBe(summary);
+
+    expect(callApi).toHaveBeenCalledWith(
+      'sendMessage',
+      expect.objectContaining({ chat_id: '42', text: summary }),
+    );
+    const [request] = claudeRequests(fetchMock);
+    expect(request.model).toBe('claude-haiku-5-5');
+    const prompt = JSON.stringify(request.messages);
+    expect(prompt).toContain(
+      'Pune: 28°C, clear sky (feels like 30°C, humidity 40%)',
+    );
+    expect(prompt).toContain('1. Headline 1 (Source 1)');
+    expect(prompt).toContain('No events today');
+  });
+
+  it('tells Claude which source failed and still delivers', async () => {
+    const fetchMock = stubApis({
+      'newsapi.org': () => json({ message: 'rate limited' }, 429),
+    });
+    const briefing = await createBriefing();
+
+    await expect(briefing.run()).resolves.toBe(summary);
+
+    const prompt = JSON.stringify(claudeRequests(fetchMock)[0].messages);
+    expect(prompt).toContain('News unavailable');
+    expect(prompt).toContain(
+      'Pune: 28°C, clear sky (feels like 30°C, humidity 40%)',
+    );
+    expect(callApi).toHaveBeenCalledWith(
+      'sendMessage',
+      expect.objectContaining({ text: summary }),
+    );
+  });
+
+  it('sends nothing when Claude refuses', async () => {
+    stubApis({
+      'api.anthropic.com': () =>
+        json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' }),
+    });
+    const briefing = await createBriefing();
+
+    await expect(briefing.run()).rejects.toThrow('refusal');
+    expect(callApi).not.toHaveBeenCalled();
+  });
+});
+
 describe('BriefingService data fetching', () => {
   let briefing: BriefingService;
 
   beforeEach(async () => {
-    const moduleRef = await Test.createTestingModule({
-      imports: [
-        ConfigModule.forRoot({
-          isGlobal: true,
-          ignoreEnvFile: true,
-          load: [() => testEnv],
-        }),
-        BriefingModule,
-      ],
-    }).compile();
-    briefing = moduleRef.get(BriefingService);
+    briefing = await createBriefing();
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   });
 

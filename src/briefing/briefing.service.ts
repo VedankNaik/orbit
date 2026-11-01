@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import Anthropic from '@anthropic-ai/sdk';
 import type { Env } from '../config/env.validation.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
@@ -34,6 +35,16 @@ const NEWS_COUNT = 5;
 const NEWS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 
+// Haiku keeps the daily summary cheap.
+const BRIEFING_MODEL = 'claude-haiku-5-5';
+// Covers Haiku's thinking plus a few hundred words of Briefing.
+const BRIEFING_MAX_TOKENS = 4096;
+const BRIEFING_PROMPT = `You write the user's morning Briefing, read on a phone in Telegram.
+
+Write plain text with no Markdown. Give exactly three sections in this order, each starting with its label on a line of its own: Weather, News, Calendar. Keep each section short and scannable: a sentence or two for Weather, one line per headline for News, one line per event for Calendar.
+
+Use only the data provided; never add facts. If a section's data says it is unavailable, say so in that section.`;
+
 @Injectable()
 export class BriefingService {
   private readonly logger = new Logger(BriefingService.name);
@@ -41,11 +52,12 @@ export class BriefingService {
   constructor(
     private readonly telegram: TelegramService,
     private readonly config: ConfigService<Env, true>,
+    private readonly anthropic: Anthropic,
   ) {}
 
-  // Stub until #9 builds the real Briefing.
+  /** Builds today's Briefing, sends it to Telegram and returns its text. */
   async run(): Promise<string> {
-    const message = 'briefing coming soon';
+    const message = await this.summarise(await this.fetchAll());
     await this.telegram.send(message);
     return message;
   }
@@ -70,6 +82,38 @@ export class BriefingService {
 
   fetchCalendar(): Promise<string> {
     return this.withFallback('Calendar', (signal) => this.loadCalendar(signal));
+  }
+
+  /** Has Claude turn the raw section data into the Briefing's text. */
+  private async summarise(data: BriefingData): Promise<string> {
+    const response = await this.anthropic.messages.create({
+      model: BRIEFING_MODEL,
+      max_tokens: BRIEFING_MAX_TOKENS,
+      // A short rewrite of given data: little reasoning needed.
+      output_config: { effort: 'low' },
+      system: BRIEFING_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content:
+            `<weather>\n${data.weather}\n</weather>\n` +
+            `<news>\n${data.news}\n</news>\n` +
+            `<calendar>\n${data.calendar}\n</calendar>`,
+        },
+      ],
+    });
+
+    const text = response.content
+      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
+      .join('')
+      .trim();
+    // Refusals and truncated replies would deliver a broken Briefing.
+    if (response.stop_reason !== 'end_turn' || !text) {
+      throw new Error(
+        `Claude returned no Briefing (stop_reason: ${response.stop_reason})`,
+      );
+    }
+    return text;
   }
 
   /**

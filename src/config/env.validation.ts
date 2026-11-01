@@ -5,6 +5,7 @@ export interface Env {
   CHROMA_URL: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
+  ANTHROPIC_API_KEY: string;
   TZ: string;
   OPENWEATHER_API_KEY: string;
   WEATHER_CITY: string;
@@ -22,6 +23,7 @@ const envSchema = Joi.object<Env>({
   TELEGRAM_CHAT_ID: Joi.string()
     .pattern(/^-?\d+$/)
     .required(),
+  ANTHROPIC_API_KEY: Joi.string().required(),
   // IANA zone; defines "today" for the Briefing's calendar section.
   TZ: Joi.string()
     .custom((value: string, helpers) => {
