@@ -6,7 +6,7 @@ import type Anthropic from '@anthropic-ai/sdk';
  * something broken. `what` names the output in the error.
  */
 export function finishedOutput<T>(
-  message: { stop_reason: Anthropic.StopReason | null },
+  message: { stop_reason: Anthropic.Beta.BetaStopReason | null },
   output: T | null | undefined,
   what: string,
 ): T {

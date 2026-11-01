@@ -26,6 +26,10 @@ _Avoid_: passage, snippet, document
 
 Bringing the vector DB in line with the Notes: Chunks of new or edited Notes are embedded and stored, and Chunks that no longer exist are removed. Triggered by n8n calling `POST /rag/ingest`.
 
+## Triage
+
+Sorting the user's 10 most recent unread inbox emails into urgent (a person needs the user to act or reply soon), FYI (worth reading, nothing pressing) or ignore, then writing an Email Draft for each urgent and FYI email. Run by EmailService's LangGraph agent.
+
 ## Email Draft
 
 A Claude-generated reply to an incoming Gmail message, surfaced to the user for approval before sending. The user approves or discards via Telegram.

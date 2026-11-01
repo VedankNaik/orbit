@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import { finishedOutput } from '../anthropic/finished-output.js';
 import type { Env } from '../config/env.validation.js';
+import { googleAccessToken } from '../google/access-token.js';
 import { getJson } from '../http/get-json.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
@@ -182,7 +183,7 @@ export class BriefingService {
 
   private async loadCalendar(signal: AbortSignal): Promise<string> {
     const timeZone = this.config.get('TZ', { infer: true });
-    const accessToken = await this.googleAccessToken(signal);
+    const accessToken = await googleAccessToken(this.config, signal);
 
     const url = new URL(
       'https://www.googleapis.com/calendar/v3/calendars/primary/events',
@@ -216,28 +217,6 @@ export class BriefingService {
         return `${start}–${end} ${title}`;
       })
       .join('\n');
-  }
-
-  /** Exchanges the stored OAuth refresh token for a short-lived access token. */
-  private async googleAccessToken(signal: AbortSignal): Promise<string> {
-    const { access_token } = await getJson<{ access_token: string }>(
-      new URL('https://oauth2.googleapis.com/token'),
-      {
-        method: 'POST',
-        body: new URLSearchParams({
-          client_id: this.config.get('GOOGLE_CLIENT_ID', { infer: true }),
-          client_secret: this.config.get('GOOGLE_CLIENT_SECRET', {
-            infer: true,
-          }),
-          refresh_token: this.config.get('GOOGLE_REFRESH_TOKEN', {
-            infer: true,
-          }),
-          grant_type: 'refresh_token',
-        }),
-        signal,
-      },
-    );
-    return access_token;
   }
 }
 

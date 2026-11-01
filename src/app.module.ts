@@ -6,6 +6,7 @@ import { HealthModule } from './health/health.module.js';
 import { TelegramModule } from './telegram/telegram.module.js';
 import { BriefingModule } from './briefing/briefing.module.js';
 import { RagModule } from './rag/rag.module.js';
+import { EmailModule } from './email/email.module.js';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { RagModule } from './rag/rag.module.js';
     TelegramModule,
     BriefingModule,
     RagModule,
+    EmailModule,
   ],
 })
 export class AppModule {}
