@@ -5,6 +5,13 @@ export interface Env {
   CHROMA_URL: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
+  TZ: string;
+  OPENWEATHER_API_KEY: string;
+  WEATHER_CITY: string;
+  NEWSAPI_KEY: string;
+  GOOGLE_CLIENT_ID: string;
+  GOOGLE_CLIENT_SECRET: string;
+  GOOGLE_REFRESH_TOKEN: string;
 }
 
 const envSchema = Joi.object<Env>({
@@ -15,6 +22,23 @@ const envSchema = Joi.object<Env>({
   TELEGRAM_CHAT_ID: Joi.string()
     .pattern(/^-?\d+$/)
     .required(),
+  // IANA zone; defines "today" for the Briefing's calendar section.
+  TZ: Joi.string()
+    .custom((value: string, helpers) => {
+      try {
+        new Intl.DateTimeFormat('en-US', { timeZone: value });
+        return value;
+      } catch {
+        return helpers.error('any.invalid');
+      }
+    })
+    .required(),
+  OPENWEATHER_API_KEY: Joi.string().required(),
+  WEATHER_CITY: Joi.string().required(),
+  NEWSAPI_KEY: Joi.string().required(),
+  GOOGLE_CLIENT_ID: Joi.string().required(),
+  GOOGLE_CLIENT_SECRET: Joi.string().required(),
+  GOOGLE_REFRESH_TOKEN: Joi.string().required(),
 }).unknown(true);
 
 export function validateEnv(raw: Record<string, unknown>): Env {

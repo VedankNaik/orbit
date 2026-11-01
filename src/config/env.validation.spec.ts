@@ -5,6 +5,13 @@ const validEnv = {
   CHROMA_URL: 'http://chroma:8000',
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
+  TZ: 'Asia/Kolkata',
+  OPENWEATHER_API_KEY: 'weather-key',
+  WEATHER_CITY: 'Pune',
+  NEWSAPI_KEY: 'news-key',
+  GOOGLE_CLIENT_ID: 'client-id',
+  GOOGLE_CLIENT_SECRET: 'client-secret',
+  GOOGLE_REFRESH_TOKEN: 'refresh-token',
 };
 
 describe('validateEnv', () => {
@@ -17,14 +24,11 @@ describe('validateEnv', () => {
     });
   });
 
-  it.each(['PORT', 'CHROMA_URL', 'TELEGRAM_BOT_TOKEN', 'TELEGRAM_CHAT_ID'])(
-    'rejects env missing %s',
-    (key) => {
-      const env: Record<string, unknown> = { ...validEnv };
-      delete env[key];
-      expect(() => validateEnv(env)).toThrow(key);
-    },
-  );
+  it.each(Object.keys(validEnv))('rejects env missing %s', (key) => {
+    const env: Record<string, unknown> = { ...validEnv };
+    delete env[key];
+    expect(() => validateEnv(env)).toThrow(key);
+  });
 
   it('rejects a non-numeric PORT', () => {
     expect(() => validateEnv({ ...validEnv, PORT: 'abc' })).toThrow('PORT');
@@ -46,5 +50,11 @@ describe('validateEnv', () => {
     expect(
       validateEnv({ ...validEnv, TELEGRAM_CHAT_ID: '-1001234567890' }),
     ).toMatchObject({ TELEGRAM_CHAT_ID: '-1001234567890' });
+  });
+
+  it('rejects a TZ that is not an IANA timezone', () => {
+    expect(() => validateEnv({ ...validEnv, TZ: 'Mars/Olympus' })).toThrow(
+      'TZ',
+    );
   });
 });
