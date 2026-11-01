@@ -1,143 +1,28 @@
 import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
-import { claudeMessage } from '../../test/fakes/claude.js';
+import {
+  base64url,
+  CATEGORISE_MODEL,
+  category,
+  claudeRequests,
+  draft,
+  gmailMessage,
+  refusal,
+  stubEmailApis,
+} from '../../test/fakes/email.js';
 import { json } from '../../test/fakes/http.js';
 import { EmailModule } from './email.module.js';
 import { EmailService } from './email.service.js';
 
 const testEnv = {
+  TELEGRAM_BOT_TOKEN: '123456:test-token',
+  TELEGRAM_CHAT_ID: '42',
   ANTHROPIC_API_KEY: 'anthropic-key',
   GOOGLE_CLIENT_ID: 'client-id',
   GOOGLE_CLIENT_SECRET: 'client-secret',
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
 };
-
-interface MessagePart {
-  mimeType: string;
-  headers?: { name: string; value: string }[];
-  body?: { size: number; data?: string };
-  parts?: MessagePart[];
-}
-
-interface GmailMessage {
-  id: string;
-  threadId: string;
-  snippet: string;
-  payload: MessagePart;
-}
-
-function base64url(text: string): string {
-  return Buffer.from(text).toString('base64url');
-}
-
-/** A Gmail API message in format=full with a single text/plain body. */
-function gmailMessage({
-  id,
-  from = 'Asha <asha@example.com>',
-  subject = `Subject ${id}`,
-  body = `Body ${id}`,
-}: {
-  id: string;
-  from?: string;
-  subject?: string;
-  body?: string;
-}): GmailMessage {
-  return {
-    id,
-    threadId: `thread-${id}`,
-    snippet: body.slice(0, 100),
-    payload: {
-      mimeType: 'text/plain',
-      headers: [
-        { name: 'From', value: from },
-        { name: 'Subject', value: subject },
-        { name: 'Message-ID', value: `<${id}@mail.example.com>` },
-      ],
-      body: { size: body.length, data: base64url(body) },
-    },
-  };
-}
-
-/** A Claude request body, as the Anthropic SDK sent it. */
-interface ClaudeRequest {
-  model: string;
-  system: string;
-  messages: { role: string; content: string }[];
-}
-
-/**
- * Stubs Google OAuth, Gmail with `messages` as the unread inbox (newest
- * first), and Claude with `claude`. Call before createEmail(): the Anthropic
- * client captures fetch when constructed.
- */
-function stubApis({
-  messages,
-  claude,
-}: {
-  messages: GmailMessage[];
-  claude: (request: ClaudeRequest) => Response;
-}) {
-  const fetchMock = vi.fn((input: string | URL, init?: RequestInit) => {
-    const url = new URL(input);
-    switch (url.host) {
-      case 'oauth2.googleapis.com':
-        return Promise.resolve(json({ access_token: 'access-token' }));
-      case 'gmail.googleapis.com': {
-        const id = url.pathname.match(/\/messages\/([^/]+)$/)?.[1];
-        if (!id) {
-          return Promise.resolve(
-            json({
-              messages: messages.map((m) => ({
-                id: m.id,
-                threadId: m.threadId,
-              })),
-              resultSizeEstimate: messages.length,
-            }),
-          );
-        }
-        const message = messages.find((m) => m.id === id);
-        return Promise.resolve(
-          message ? json(message) : json({ error: 'not found' }, 404),
-        );
-      }
-      case 'api.anthropic.com':
-        return Promise.resolve(
-          claude(JSON.parse(init?.body as string) as ClaudeRequest),
-        );
-      default:
-        throw new Error(`Unexpected request to ${url.host}`);
-    }
-  });
-  vi.stubGlobal('fetch', fetchMock);
-  return fetchMock;
-}
-
-const CATEGORISE_MODEL = 'claude-haiku-5-5';
-
-/** Requests the Anthropic SDK made, as parsed JSON bodies. */
-function claudeRequests(
-  fetchMock: ReturnType<typeof stubApis>,
-): ClaudeRequest[] {
-  return fetchMock.mock.calls
-    .filter(([input]) => new URL(input).host === 'api.anthropic.com')
-    .map(([, init]) => JSON.parse(init?.body as string) as ClaudeRequest);
-}
-
-/** Claude's categorisation reply. */
-function category(value: string): Response {
-  return json(claudeMessage(JSON.stringify({ category: value })));
-}
-
-/** Claude declining to answer. */
-function refusal(): Response {
-  return json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' });
-}
-
-/** Claude's draft reply. */
-function draft(text: string): Response {
-  return json(claudeMessage(text));
-}
 
 async function createEmail(): Promise<EmailService> {
   const moduleRef = await Test.createTestingModule({
@@ -165,7 +50,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('categorises an unread email and drafts a reply to it', async () => {
-    stubApis({
+    stubEmailApis({
       messages: [
         gmailMessage({
           id: 'm1',
@@ -198,7 +83,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('reads the 10 most recent unread inbox emails with an OAuth token', async () => {
-    const fetchMock = stubApis({
+    const fetchMock = stubEmailApis({
       messages: [],
       claude: () => category('ignore'),
     });
@@ -226,7 +111,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('drafts replies to urgent and FYI emails but not ignored ones', async () => {
-    const fetchMock = stubApis({
+    const fetchMock = stubEmailApis({
       messages: [
         gmailMessage({ id: 'urgent-1', body: 'Contract needs signing today' }),
         gmailMessage({ id: 'fyi-1', body: 'Notes from Tuesday attached' }),
@@ -266,7 +151,7 @@ describe('EmailService.triage()', () => {
 
   it('gives Claude the sender, subject and body of each email', async () => {
     const prompts: string[] = [];
-    stubApis({
+    stubEmailApis({
       messages: [
         gmailMessage({
           id: 'm1',
@@ -295,7 +180,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('returns empty categories and drafts when nothing is unread', async () => {
-    const fetchMock = stubApis({
+    const fetchMock = stubEmailApis({
       messages: [],
       claude: () => category('ignore'),
     });
@@ -334,7 +219,7 @@ describe('EmailService.triage()', () => {
         },
       ],
     };
-    stubApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], claude: () => category('ignore') });
     const email = await createEmail();
 
     const { emails } = await email.triage();
@@ -350,7 +235,7 @@ describe('EmailService.triage()', () => {
       headers: message.payload.headers,
       body: { size: 30, data: base64url('<p>Your order has shipped</p>') },
     };
-    stubApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], claude: () => category('ignore') });
     const email = await createEmail();
 
     const { emails } = await email.triage();
@@ -359,7 +244,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('files an email Claude will not categorise as ignore and carries on', async () => {
-    stubApis({
+    stubEmailApis({
       messages: [
         gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
         gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
@@ -380,7 +265,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('leaves out a draft Claude will not write and keeps the others', async () => {
-    stubApis({
+    stubEmailApis({
       messages: [
         gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
         gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
@@ -401,7 +286,7 @@ describe('EmailService.triage()', () => {
   });
 
   it('fails when the Claude API rejects the request', async () => {
-    stubApis({
+    stubEmailApis({
       messages: [gmailMessage({ id: 'm1' })],
       claude: () =>
         json(
@@ -420,7 +305,7 @@ describe('EmailService.triage()', () => {
   it('gives each Gmail request its own 10 second limit', async () => {
     vi.useFakeTimers();
     const message = gmailMessage({ id: 'm1' });
-    stubApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], claude: () => category('ignore') });
     // Each Google request takes 6s: 18s in all, but none over the limit.
     const fetchMock = vi.mocked(fetch);
     const respond = fetchMock.getMockImplementation()!;

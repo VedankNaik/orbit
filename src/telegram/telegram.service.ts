@@ -8,6 +8,12 @@ import { ConfigService } from '@nestjs/config';
 import { Telegraf } from 'telegraf';
 import type { Env } from '../config/env.validation.js';
 
+/** An inline button: its label, and the action button() handlers match. */
+export interface Button {
+  label: string;
+  action: string;
+}
+
 // Telegram rejects a message text longer than this.
 const MAX_MESSAGE_LENGTH = 4096;
 
@@ -35,6 +41,71 @@ export class TelegramService
     for (const part of splitMessage(text)) {
       await this.bot.telegram.sendMessage(this.chatId, part);
     }
+  }
+
+  /**
+   * Sends `text` with a row of inline buttons under it and returns the id of
+   * the message carrying them, which button() handlers are passed. Text over
+   * Telegram's limit goes first as plain messages.
+   */
+  async sendWithButtons(text: string, buttons: Button[]): Promise<number> {
+    const parts = splitMessage(text);
+    for (const part of parts.slice(0, -1)) {
+      await this.bot.telegram.sendMessage(this.chatId, part);
+    }
+    const { message_id } = await this.bot.telegram.sendMessage(
+      this.chatId,
+      parts[parts.length - 1],
+      {
+        reply_markup: {
+          inline_keyboard: [
+            buttons.map(({ label, action }) => ({
+              text: label,
+              callback_data: action,
+            })),
+          ],
+        },
+      },
+    );
+    return message_id;
+  }
+
+  /**
+   * Registers a handler for taps on buttons whose action is `action`, passed
+   * the id of the message the button is on. When it resolves, the text it
+   * returns is sent as a reply and the message's buttons are removed. When it
+   * rejects, the user is told and the buttons stay so they can tap again.
+   * Taps from any chat other than TELEGRAM_CHAT_ID are ignored. Register
+   * before bootstrap, as with command().
+   */
+  button(
+    action: string,
+    handler: (messageId: number) => Promise<string>,
+  ): void {
+    this.bot.action(action, async (ctx) => {
+      const messageId = ctx.callbackQuery.message?.message_id;
+      if (String(ctx.chat?.id) !== this.chatId || messageId === undefined) {
+        return;
+      }
+      // Telegram rejects an answer that comes too long after the tap, so
+      // answer before the handler's (possibly slow) work.
+      await ctx.answerCbQuery();
+      const replyTo = { reply_parameters: { message_id: messageId } };
+      let reply: string;
+      try {
+        reply = await handler(messageId);
+      } catch (err) {
+        await this.bot.telegram.sendMessage(
+          this.chatId,
+          'Something went wrong. Try again.',
+          replyTo,
+        );
+        throw err;
+      }
+      // Reply first: the handler's work is done even if removing fails.
+      await this.bot.telegram.sendMessage(this.chatId, reply, replyTo);
+      await ctx.editMessageReplyMarkup(undefined);
+    });
   }
 
   /**

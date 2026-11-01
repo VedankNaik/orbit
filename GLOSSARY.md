@@ -32,7 +32,7 @@ Sorting the user's 10 most recent unread inbox emails into urgent (a person need
 
 ## Email Draft
 
-A Claude-generated reply to an incoming Gmail message, surfaced to the user for approval before sending. The user approves or discards via Telegram.
+A Claude-generated reply to an incoming Gmail message, surfaced in Telegram and pending until the user taps Approve, which saves it to Gmail Drafts, or Discard. Orbit never sends it; the user sends it from Gmail.
 
 ## Task
 
@@ -40,7 +40,7 @@ A todo item that lives in Google Tasks. Orbit can read, create, update, and comp
 
 ## Command
 
-A Telegram message beginning with `/` that triggers an on-demand action in Orbit. Day-one commands: `/briefing`, `/ask <question>`, `/task add <text>`, `/task done <n>`.
+A Telegram message beginning with `/` that triggers an on-demand action in Orbit. Day-one commands: `/briefing`, `/ask <question>`, `/emails`, `/task add <text>`, `/task done <n>`.
 
 ## Trigger
 

@@ -33,3 +33,39 @@ export function commandUpdate(chatId: number, text: string): Update {
     },
   };
 }
+
+/**
+ * An update for a tap from `chatId` on an inline button whose callback data
+ * is `data`, on message `messageId`.
+ */
+export function callbackUpdate(
+  chatId: number,
+  messageId: number,
+  data: string,
+): Update {
+  return {
+    update_id: 2,
+    callback_query: {
+      id: 'callback-1',
+      chat_instance: 'instance-1',
+      from: { id: chatId, is_bot: false, first_name: 'User' },
+      data,
+      message: {
+        message_id: messageId,
+        date: 0,
+        chat: { id: chatId, type: 'private', first_name: 'User' },
+        text: 'Draft',
+      },
+    },
+  };
+}
+
+/** Payloads of the calls made to Telegram's `method` through `callApi`. */
+export function callsTo(
+  callApi: { mock: { calls: unknown[][] } },
+  method: string,
+): Record<string, any>[] {
+  return (callApi.mock.calls as [string, Record<string, any>][])
+    .filter(([m]) => m === method)
+    .map(([, payload]) => payload);
+}
