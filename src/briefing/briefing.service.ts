@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import type { Env } from '../config/env.validation.js';
+import { getJson } from '../http/get-json.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
 /** Raw text for each Briefing section, or "<Section> unavailable". */
@@ -270,12 +271,4 @@ function todayBounds(timeZone: string): { timeMin: string; timeMax: string } {
     timeMin: `${today}T00:00:00${offset}`,
     timeMax: `${tomorrow.toISOString().slice(0, 10)}T00:00:00${offset}`,
   };
-}
-
-async function getJson<T>(url: URL, init?: RequestInit): Promise<T> {
-  const res = await fetch(url, init);
-  if (!res.ok) {
-    throw new Error(`${init?.method ?? 'GET'} ${url.host} → ${res.status}`);
-  }
-  return (await res.json()) as T;
 }

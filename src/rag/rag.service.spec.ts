@@ -216,4 +216,21 @@ describe('RagService.ingest()', () => {
     }
     expect(storedNotes()).toHaveLength(130);
   });
+
+  it('splits Voyage requests that would carry too much text', async () => {
+    // One unbroken paragraph per note: each is a single oversized chunk.
+    for (const name of ['a', 'b', 'c']) {
+      await writeNote(`${name}.md`, name.repeat(90_000));
+    }
+    const fetchMock = stubVoyage();
+    const rag = await createRag();
+
+    await expect(rag.ingest()).resolves.toMatchObject({ added: 3 });
+
+    const batchSizes = fetchMock.mock.calls.map(
+      ([, init]) =>
+        (JSON.parse(init?.body as string) as { input: string[] }).input.length,
+    );
+    expect(batchSizes).toEqual([2, 1]);
+  });
 });

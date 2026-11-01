@@ -23,10 +23,10 @@ interface Chunk {
 }
 
 const COLLECTION = 'notes';
-// Chunks per Voyage request: well inside its 1,000-input and per-request
-// token limits for chunks near MAX_CHUNK_CHARS. Only a note full of huge
-// unbroken paragraphs or code blocks could push a batch over.
+// Caps on one Voyage request, well inside its limits of 1,000 inputs and
+// 320K tokens: even dense code at 2 characters a token stays under 100K.
 const EMBED_BATCH_SIZE = 128;
+const EMBED_BATCH_CHARS = 200_000;
 
 @Injectable()
 export class RagService {
@@ -71,8 +71,7 @@ export class RagService {
     const newChunks = chunks.filter((c) => !stored.has(c.id));
     // Stored batch by batch, so a failed Ingest keeps its progress and a
     // re-run embeds only what is still missing.
-    for (let i = 0; i < newChunks.length; i += EMBED_BATCH_SIZE) {
-      const batch = newChunks.slice(i, i + EMBED_BATCH_SIZE);
+    for (const batch of embedBatches(newChunks)) {
       const embeddings = await this.voyage.embed(
         batch.map((c) => c.text),
         'document',
@@ -96,6 +95,31 @@ export class RagService {
       removed: staleIds.length,
     };
   }
+}
+
+/**
+ * Groups chunks in order into batches within EMBED_BATCH_SIZE and
+ * EMBED_BATCH_CHARS. A chunk over EMBED_BATCH_CHARS goes in a batch alone.
+ */
+function embedBatches(chunks: Chunk[]): Chunk[][] {
+  const batches: Chunk[][] = [];
+  let batch: Chunk[] = [];
+  let chars = 0;
+  for (const chunk of chunks) {
+    if (
+      batch.length &&
+      (batch.length === EMBED_BATCH_SIZE ||
+        chars + chunk.text.length > EMBED_BATCH_CHARS)
+    ) {
+      batches.push(batch);
+      batch = [];
+      chars = 0;
+    }
+    batch.push(chunk);
+    chars += chunk.text.length;
+  }
+  if (batch.length) batches.push(batch);
+  return batches;
 }
 
 /** Paths of the .md files under `dir`, relative to it with "/" separators. */

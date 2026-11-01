@@ -65,4 +65,32 @@ describe('chunkMarkdown', () => {
 
     expect(chunkMarkdown(markdown)).toEqual([markdown]);
   });
+
+  it('starts a new chunk at each underlined (setext) heading', () => {
+    const markdown = [
+      'Intro line.',
+      '',
+      'Projects',
+      '========',
+      'Orbit is a personal assistant.',
+      '',
+      'Stack',
+      '-----',
+      'NestJS and Chroma.',
+    ].join('\n');
+
+    expect(chunkMarkdown(markdown)).toEqual([
+      'Intro line.',
+      'Projects\n========\nOrbit is a personal assistant.',
+      'Stack\n-----\nNestJS and Chroma.',
+    ]);
+  });
+
+  it.each([
+    ['a thematic break', 'Before.\n\n---\n\nAfter.'],
+    ['a list item', '- milk\n- eggs\n---\nAfter.'],
+    ['YAML front matter', '---\ntitle: Groceries\n---\nAfter.'],
+  ])('does not take --- after %s for a heading', (_, markdown) => {
+    expect(chunkMarkdown(markdown)).toEqual([markdown]);
+  });
 });

@@ -1,5 +1,10 @@
 const HEADING = /^#{1,6}\s/;
 const FENCE = /^ {0,3}(`{3,}|~{3,})/;
+// Turns the paragraph above it into a heading: "Title" over a "=====" line.
+const SETEXT_UNDERLINE = /^ {0,3}(=+|-+)\s*$/;
+// Lines that start some other block, which an underline can't make a heading:
+// list items, quotes, tables, and "---" itself (thematic breaks, front matter).
+const NON_PARAGRAPH = /^ {0,3}([-*+]\s|\d+[.)]\s|>|\||(=+|-+)\s*$)/;
 // About 400 tokens: small enough that a retrieved chunk stays on one topic.
 const MAX_CHUNK_CHARS = 1500;
 
@@ -32,6 +37,12 @@ function parseSections(markdown: string): Section[] {
       } else if (HEADING.test(line)) {
         section = { heading: line, paragraphs: [[]] };
         sections.push(section);
+      } else if (SETEXT_UNDERLINE.test(line)) {
+        const text = takeSetextText(section);
+        if (text) {
+          section = { heading: [...text, line].join('\n'), paragraphs: [text] };
+          sections.push(section);
+        }
       } else if (!line.trim()) {
         section.paragraphs.push([]);
         continue;
@@ -42,6 +53,23 @@ function parseSections(markdown: string): Section[] {
     section.paragraphs[section.paragraphs.length - 1].push(line);
   }
   return sections;
+}
+
+/**
+ * Removes and returns the paragraph an underline makes a heading, or returns
+ * null when the lines above the underline aren't a plain paragraph.
+ */
+function takeSetextText(section: Section): string[] | null {
+  const paragraph = section.paragraphs[section.paragraphs.length - 1];
+  // The section's own heading lines open its first paragraph; keep them.
+  const headingLines =
+    section.heading && section.paragraphs.length === 1
+      ? section.heading.split('\n').length
+      : 0;
+  const text = paragraph.slice(headingLines);
+  if (!text.length || NON_PARAGRAPH.test(text[0])) return null;
+  paragraph.splice(headingLines);
+  return text;
 }
 
 /** Joins a section's paragraphs into as few chunks as fit MAX_CHUNK_CHARS. */

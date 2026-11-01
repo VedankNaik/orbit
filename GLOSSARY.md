@@ -10,11 +10,21 @@ The module that monitors Google Tasks and a markdown todo file, then sends proac
 
 ## RAG Query
 
-A natural-language question answered by retrieving relevant chunks from the Chroma vector DB (indexed from the user's markdown files) and passing them with the question to Claude.
+A natural-language question answered by retrieving relevant Chunks from the Chroma vector DB and passing them with the question to Claude.
+
+## Note
+
+A markdown file the user writes and keeps in their notes directory. Notes are what RAG Queries answer from and cite as sources.
+_Avoid_: document, file
+
+## Chunk
+
+A heading's section of a Note, or part of one when the section is long. The unit that is embedded, stored, and retrieved.
+_Avoid_: passage, snippet, document
 
 ## Ingest
 
-The process of chunking markdown files, generating embeddings, and storing them in Chroma. Triggered by n8n calling `POST /rag/ingest`.
+Bringing the vector DB in line with the Notes: Chunks of new or edited Notes are embedded and stored, and Chunks that no longer exist are removed. Triggered by n8n calling `POST /rag/ingest`.
 
 ## Email Draft
 
