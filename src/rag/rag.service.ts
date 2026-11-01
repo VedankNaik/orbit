@@ -3,7 +3,9 @@ import { readdir, readFile } from 'node:fs/promises';
 import { join, relative, sep } from 'node:path';
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { ChromaClient } from 'chromadb';
+import Anthropic from '@anthropic-ai/sdk';
+import { jsonSchemaOutputFormat } from '@anthropic-ai/sdk/helpers/json-schema';
+import { ChromaClient, type Collection } from 'chromadb';
 import type { Env } from '../config/env.validation.js';
 import { chunkMarkdown } from './chunk-markdown.js';
 import { VoyageService } from './voyage.service.js';
@@ -28,13 +30,90 @@ const COLLECTION = 'notes';
 const EMBED_BATCH_SIZE = 128;
 const EMBED_BATCH_CHARS = 200_000;
 
+/** The answer to a RAG Query that no Note answers. */
+const NO_NOTES = "I don't have notes on that.";
+
+// Chunks retrieved per RAG Query.
+const TOP_K = 5;
+// Haiku keeps answering from a few Chunks cheap.
+const QUERY_MODEL = 'claude-haiku-5-5';
+const QUERY_MAX_TOKENS = 4096;
+const QUERY_PROMPT = `You answer the user's questions from their own markdown notes, read on a phone in Telegram.
+
+Answer only from the note excerpts provided; never add facts. Write plain text with no Markdown, and keep it short.
+
+List in sources the note path of every excerpt your answer draws from. If the excerpts don't answer the question, give an empty sources list.`;
+const QUERY_FORMAT = jsonSchemaOutputFormat({
+  type: 'object',
+  properties: {
+    answer: { type: 'string' },
+    sources: { type: 'array', items: { type: 'string' } },
+  },
+  required: ['answer', 'sources'],
+  additionalProperties: false,
+});
+
 @Injectable()
 export class RagService {
   constructor(
     private readonly config: ConfigService<Env, true>,
     private readonly chroma: ChromaClient,
     private readonly voyage: VoyageService,
+    private readonly anthropic: Anthropic,
   ) {}
+
+  /**
+   * Answers a RAG Query from the TOP_K Chunks nearest the question, citing
+   * the Notes the answer draws from.
+   */
+  async query(question: string): Promise<string> {
+    const [embedding] = await this.voyage.embed([question], 'query');
+    const collection = await this.notesCollection();
+    const { documents, metadatas } = await collection.query<{ source: string }>(
+      {
+        queryEmbeddings: [embedding],
+        nResults: TOP_K,
+        include: ['documents', 'metadatas'],
+      },
+    );
+    // Ingest stores every Chunk with its document and source.
+    const retrieved = documents[0].map((text, i) => ({
+      text: text ?? '',
+      source: metadatas[0][i]?.source ?? '',
+    }));
+    if (!retrieved.length) return NO_NOTES;
+    const excerpts = retrieved
+      .map(
+        ({ text, source }) =>
+          `<excerpt source="${source}">\n${text}\n</excerpt>`,
+      )
+      .join('\n');
+
+    const response = await this.anthropic.messages.parse({
+      model: QUERY_MODEL,
+      max_tokens: QUERY_MAX_TOKENS,
+      output_config: { effort: 'low', format: QUERY_FORMAT },
+      system: QUERY_PROMPT,
+      messages: [
+        {
+          role: 'user',
+          content: `${excerpts}\n<question>\n${question}\n</question>`,
+        },
+      ],
+    });
+    // Refusals and truncated replies would deliver a broken answer.
+    if (response.stop_reason !== 'end_turn' || !response.parsed_output) {
+      throw new Error(
+        `Claude returned no answer (stop_reason: ${response.stop_reason})`,
+      );
+    }
+    const { answer, sources } = response.parsed_output;
+    // Only a Note Claude was actually given can back the answer.
+    const given = new Set(retrieved.map((c) => c.source));
+    const cited = [...new Set(sources)].filter((s) => given.has(s));
+    if (!cited.length) return NO_NOTES;
+    return `${answer}\n\nSources: ${cited.join(', ')}`;
+  }
 
   /**
    * Syncs Chroma with the markdown notes in NOTES_DIR: embeds and stores new
@@ -58,13 +137,7 @@ export class RagService {
     }
     const chunks = [...byId.values()];
 
-    const collection = await this.chroma.getOrCreateCollection({
-      name: COLLECTION,
-      // Only applies on creation: a collection's distance can't change later.
-      configuration: { hnsw: { space: 'cosine' } },
-      // Orbit supplies Voyage embeddings itself.
-      embeddingFunction: null,
-    });
+    const collection = await this.notesCollection();
     const stored = new Set((await collection.get({ include: [] })).ids);
     // Ids are content hashes, so a stored id means that exact chunk is
     // already embedded: only new or edited chunks cost a Voyage call.
@@ -94,6 +167,16 @@ export class RagService {
       added: newChunks.length,
       removed: staleIds.length,
     };
+  }
+
+  private notesCollection(): Promise<Collection> {
+    return this.chroma.getOrCreateCollection({
+      name: COLLECTION,
+      // Only applies on creation: a collection's distance can't change later.
+      configuration: { hnsw: { space: 'cosine' } },
+      // Orbit supplies Voyage embeddings itself.
+      embeddingFunction: null,
+    });
   }
 }
 

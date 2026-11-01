@@ -1,12 +1,16 @@
-import { Module } from '@nestjs/common';
+import { Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChromaClient } from 'chromadb';
+import { AnthropicModule } from '../anthropic/anthropic.module.js';
 import type { Env } from '../config/env.validation.js';
+import { TelegramModule } from '../telegram/telegram.module.js';
+import { TelegramService } from '../telegram/telegram.service.js';
 import { RagController } from './rag.controller.js';
 import { RagService } from './rag.service.js';
 import { VoyageService } from './voyage.service.js';
 
 @Module({
+  imports: [AnthropicModule, TelegramModule],
   controllers: [RagController],
   providers: [
     {
@@ -26,4 +30,26 @@ import { VoyageService } from './voyage.service.js';
     RagService,
   ],
 })
-export class RagModule {}
+export class RagModule implements OnModuleInit {
+  constructor(
+    private readonly telegram: TelegramService,
+    private readonly rag: RagService,
+  ) {}
+
+  onModuleInit(): void {
+    this.telegram.command('ask', async (question) => {
+      if (!question) return this.telegram.send('Usage: /ask <question>');
+      let answer: string;
+      try {
+        answer = await this.rag.query(question);
+      } catch (err) {
+        // Reply so the user isn't left waiting; rethrown to be logged.
+        await this.telegram.send(
+          "Sorry, I couldn't answer that. Try again later.",
+        );
+        throw err;
+      }
+      await this.telegram.send(answer);
+    });
+  }
+}

@@ -50,10 +50,42 @@ export class FakeCollection {
     return Promise.resolve();
   }
 
+  /** Nearest records first, by cosine distance as Orbit's collection uses. */
+  query({
+    queryEmbeddings,
+    nResults = 10,
+  }: {
+    queryEmbeddings: number[][];
+    nResults?: number;
+  }): Promise<{
+    ids: string[][];
+    metadatas: Metadata[][];
+    documents: string[][];
+    distances: number[][];
+  }> {
+    const nearest = queryEmbeddings.map((query) =>
+      this.all()
+        .map((r) => ({ ...r, distance: cosineDistance(query, r.embedding) }))
+        .sort((a, b) => a.distance - b.distance)
+        .slice(0, nResults),
+    );
+    return Promise.resolve({
+      ids: nearest.map((rs) => rs.map((r) => r.id)),
+      metadatas: nearest.map((rs) => rs.map((r) => r.metadata)),
+      documents: nearest.map((rs) => rs.map((r) => r.document)),
+      distances: nearest.map((rs) => rs.map((r) => r.distance)),
+    });
+  }
+
   /** Every stored record, for assertions. */
   all(): (StoredRecord & { id: string })[] {
     return [...this.records].map(([id, r]) => ({ id, ...r }));
   }
+}
+
+function cosineDistance(a: number[], b: number[]): number {
+  const dot = a.reduce((sum, x, i) => sum + x * b[i], 0);
+  return 1 - dot / (Math.hypot(...a) * Math.hypot(...b));
 }
 
 /** In-memory stand-in for ChromaClient: collections live in a Map. */

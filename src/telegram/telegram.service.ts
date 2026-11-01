@@ -32,14 +32,15 @@ export class TelegramService
   }
 
   /**
-   * Registers a `/name` command handler. Commands from any chat other than
-   * TELEGRAM_CHAT_ID are ignored. Must be called before bootstrap (e.g. in
-   * onModuleInit) so the handler is in place when polling starts.
+   * Registers a `/name` command handler, passed the trimmed text after the
+   * command. Commands from any chat other than TELEGRAM_CHAT_ID are ignored.
+   * Must be called before bootstrap (e.g. in onModuleInit) so the handler is
+   * in place when polling starts.
    */
-  command(name: string, handler: () => Promise<unknown>): void {
+  command(name: string, handler: (args: string) => Promise<unknown>): void {
     this.bot.command(name, async (ctx) => {
       if (String(ctx.chat.id) !== this.chatId) return;
-      await handler();
+      await handler(ctx.payload.trim());
     });
   }
 
