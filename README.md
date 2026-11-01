@@ -7,7 +7,7 @@ NestJS backend (reasoning), n8n (triggers), Chroma (vector DB), all run with Doc
 ## Quickstart
 
 ```bash
-cp .env.example .env   # then fill in N8N_ENCRYPTION_KEY
+cp .env.example .env   # then fill in N8N_ENCRYPTION_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID
 docker compose up --build
 ```
 
