@@ -1,11 +1,22 @@
+x-n8n-base: &n8n-base
+  image: n8nio/n8n:2.46.3
+  environment:
+    N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY must be set in .env}
+    GENERIC_TIMEZONE: ${TZ}
+    TZ: ${TZ}
+  volumes:
+    - n8n_data:/home/node/.n8n
+
 services:
   orbit:
     build: .
     env_file: .env
     environment:
       CHROMA_URL: http://chroma:8000
+      # Fixed inside the network so n8n workflows can call http://orbit:3000.
+      PORT: 3000
     ports:
-      - "${PORT}:${PORT}"
+      - "${PORT}:3000"
     depends_on:
       - chroma
     healthcheck:
@@ -15,18 +26,32 @@ services:
       retries: 5
     restart: unless-stopped
 
-  n8n:
-    image: n8nio/n8n:2.46.3
-    environment:
-      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY must be set in .env}
-      GENERIC_TIMEZONE: ${TZ}
-      TZ: ${TZ}
-    ports:
-      - "5678:5678"
+  # Loads the committed Daily Briefing workflow into n8n before it starts, so
+  # n8n/ is the source of truth. Re-importing a published workflow fails, hence
+  # unpublish (which itself fails on first boot, when there is nothing to
+  # unpublish).
+  n8n-import:
+    <<: *n8n-base
+    # Merge keys replace lists wholesale, so n8n_data is repeated here.
     volumes:
       - n8n_data:/home/node/.n8n
+      - ./n8n:/workflows:ro
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - >-
+        n8n unpublish:workflow --id=orbitDailyBrief1;
+        n8n import:workflow --input=/workflows/daily-briefing.json &&
+        n8n publish:workflow --id=orbitDailyBrief1
+
+  n8n:
+    <<: *n8n-base
+    ports:
+      - "5678:5678"
     depends_on:
-      - orbit
+      orbit:
+        condition: service_started
+      n8n-import:
+        condition: service_completed_successfully
     restart: unless-stopped
 
   chroma:

@@ -21,6 +21,22 @@ docker compose up --build
 
 Inside the Compose network, n8n reaches Orbit at `http://orbit:3000`.
 
+## Briefing
+
+Two ways to get the Briefing in Telegram:
+
+- **Daily at 8am IST**: the [Daily Briefing](n8n/daily-briefing.json) Trigger calls `GET /briefing/run`.
+- **On demand**: send the `/briefing` Command to the bot from the chat set in `TELEGRAM_CHAT_ID`.
+
+## n8n workflows
+
+Each n8n workflow is a Trigger, kept in [n8n/](n8n/) as exported JSON. On every `docker compose up`, the `n8n-import` service imports and publishes the Daily Briefing workflow before n8n starts, so edits made in the n8n editor are overwritten. To change a workflow, edit it in the editor, then export it over the committed file:
+
+```bash
+docker compose exec n8n n8n export:workflow --id=orbitDailyBrief1 --pretty --output=/tmp/wf.json
+docker compose cp n8n:/tmp/wf.json n8n/daily-briefing.json
+```
+
 ## Local development
 
 ```bash

@@ -1,0 +1,53 @@
+{
+  "id": "orbitDailyBrief1",
+  "name": "Daily Briefing",
+  "nodes": [
+    {
+      "id": "6f0c1d8e-6b1a-4c47-9d1e-2a7b9c0e5f11",
+      "name": "Every day at 8am IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 0],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 8 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "b3e5a7c2-1d4f-4e8a-8c6b-9f2d0a1e3b22",
+      "name": "Run Briefing",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0],
+      "parameters": {
+        "url": "http://orbit:3000/briefing/run",
+        "options": {
+          "timeout": 60000
+        }
+      }
+    }
+  ],
+  "connections": {
+    "Every day at 8am IST": {
+      "main": [
+        [
+          {
+            "node": "Run Briefing",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}
