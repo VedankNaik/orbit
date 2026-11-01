@@ -1,0 +1,42 @@
+services:
+  orbit:
+    build: .
+    env_file: .env
+    environment:
+      CHROMA_URL: http://chroma:8000
+    ports:
+      - "${PORT}:${PORT}"
+    depends_on:
+      - chroma
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:$${PORT}/health || exit 1"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+    restart: unless-stopped
+
+  n8n:
+    image: n8nio/n8n:2.46.3
+    environment:
+      N8N_ENCRYPTION_KEY: ${N8N_ENCRYPTION_KEY:?N8N_ENCRYPTION_KEY must be set in .env}
+      GENERIC_TIMEZONE: ${TZ}
+      TZ: ${TZ}
+    ports:
+      - "5678:5678"
+    volumes:
+      - n8n_data:/home/node/.n8n
+    depends_on:
+      - orbit
+    restart: unless-stopped
+
+  chroma:
+    image: chromadb/chroma:1.5.9
+    ports:
+      - "8000:8000"
+    volumes:
+      - chroma_data:/data
+    restart: unless-stopped
+
+volumes:
+  n8n_data:
+  chroma_data:
