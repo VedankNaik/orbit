@@ -13,6 +13,8 @@ export interface Env {
   GOOGLE_CLIENT_ID: string;
   GOOGLE_CLIENT_SECRET: string;
   GOOGLE_REFRESH_TOKEN: string;
+  NOTES_DIR: string;
+  VOYAGE_API_KEY: string;
 }
 
 const envSchema = Joi.object<Env>({
@@ -41,6 +43,9 @@ const envSchema = Joi.object<Env>({
   GOOGLE_CLIENT_ID: Joi.string().required(),
   GOOGLE_CLIENT_SECRET: Joi.string().required(),
   GOOGLE_REFRESH_TOKEN: Joi.string().required(),
+  // Directory of markdown notes the RAG Ingest reads, searched recursively.
+  NOTES_DIR: Joi.string().required(),
+  VOYAGE_API_KEY: Joi.string().required(),
 }).unknown(true);
 
 export function validateEnv(raw: Record<string, unknown>): Env {

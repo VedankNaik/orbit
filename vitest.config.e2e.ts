@@ -19,6 +19,8 @@ export default defineConfig({
       GOOGLE_CLIENT_ID: 'test-client-id',
       GOOGLE_CLIENT_SECRET: 'test-client-secret',
       GOOGLE_REFRESH_TOKEN: 'test-refresh-token',
+      NOTES_DIR: './notes',
+      VOYAGE_API_KEY: 'test-voyage-key',
     },
   },
 });

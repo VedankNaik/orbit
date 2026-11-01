@@ -13,6 +13,8 @@ const validEnv = {
   GOOGLE_CLIENT_ID: 'client-id',
   GOOGLE_CLIENT_SECRET: 'client-secret',
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
+  NOTES_DIR: '/notes',
+  VOYAGE_API_KEY: 'voyage-key',
 };
 
 describe('validateEnv', () => {

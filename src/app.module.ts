@@ -5,6 +5,7 @@ import { validateEnv } from './config/env.validation.js';
 import { HealthModule } from './health/health.module.js';
 import { TelegramModule } from './telegram/telegram.module.js';
 import { BriefingModule } from './briefing/briefing.module.js';
+import { RagModule } from './rag/rag.module.js';
 
 @Module({
   imports: [
@@ -13,6 +14,7 @@ import { BriefingModule } from './briefing/briefing.module.js';
     HealthModule,
     TelegramModule,
     BriefingModule,
+    RagModule,
   ],
 })
 export class AppModule {}
