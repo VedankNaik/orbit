@@ -1,5 +1,8 @@
 import type Anthropic from '@anthropic-ai/sdk';
 
+/** Claude refused, was cut off, or replied with nothing usable. */
+export class UnfinishedOutputError extends Error {}
+
 /**
  * Returns `output` from Claude's reply, or throws if Claude didn't finish the
  * reply or produced nothing: refusals and truncated replies would deliver
@@ -11,7 +14,7 @@ export function finishedOutput<T>(
   what: string,
 ): T {
   if (message.stop_reason !== 'end_turn' || !output) {
-    throw new Error(
+    throw new UnfinishedOutputError(
       `Claude returned no ${what} (stop_reason: ${message.stop_reason})`,
     );
   }

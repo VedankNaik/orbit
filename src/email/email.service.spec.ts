@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { claudeMessage } from '../../test/fakes/claude.js';
@@ -128,6 +129,11 @@ function category(value: string): Response {
   return json(claudeMessage(JSON.stringify({ category: value })));
 }
 
+/** Claude declining to answer. */
+function refusal(): Response {
+  return json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' });
+}
+
 /** Claude's draft reply. */
 function draft(text: string): Response {
   return json(claudeMessage(text));
@@ -148,7 +154,12 @@ async function createEmail(): Promise<EmailService> {
 }
 
 describe('EmailService.triage()', () => {
+  beforeEach(() => {
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
+  });
+
   afterEach(() => {
+    vi.useRealTimers();
     vi.unstubAllGlobals();
     vi.restoreAllMocks();
   });
@@ -347,14 +358,90 @@ describe('EmailService.triage()', () => {
     expect(emails[0].body).toBe('Your order has shipped');
   });
 
-  it('fails when Claude refuses to categorise an email', async () => {
+  it('files an email Claude will not categorise as ignore and carries on', async () => {
     stubApis({
-      messages: [gmailMessage({ id: 'm1' })],
-      claude: () =>
-        json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' }),
+      messages: [
+        gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
+        gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
+      ],
+      claude: ({ model, messages }) => {
+        if (model !== CATEGORISE_MODEL) return draft('Looking now.');
+        return messages[0].content.includes('refuses')
+          ? refusal()
+          : category('urgent');
+      },
     });
     const email = await createEmail();
 
-    await expect(email.triage()).rejects.toThrow('refusal');
+    const state = await email.triage();
+
+    expect(state.categories).toEqual({ odd: 'ignore', m2: 'urgent' });
+    expect(state.drafts).toEqual({ m2: 'Looking now.' });
+  });
+
+  it('leaves out a draft Claude will not write and keeps the others', async () => {
+    stubApis({
+      messages: [
+        gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
+        gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
+      ],
+      claude: ({ model, messages }) => {
+        if (model === CATEGORISE_MODEL) return category('urgent');
+        return messages[0].content.includes('refuses')
+          ? refusal()
+          : draft('Looking now.');
+      },
+    });
+    const email = await createEmail();
+
+    const state = await email.triage();
+
+    expect(state.categories).toEqual({ odd: 'urgent', m2: 'urgent' });
+    expect(state.drafts).toEqual({ m2: 'Looking now.' });
+  });
+
+  it('fails when the Claude API rejects the request', async () => {
+    stubApis({
+      messages: [gmailMessage({ id: 'm1' })],
+      claude: () =>
+        json(
+          {
+            type: 'error',
+            error: { type: 'invalid_request_error', message: 'bad request' },
+          },
+          400,
+        ),
+    });
+    const email = await createEmail();
+
+    await expect(email.triage()).rejects.toThrow('bad request');
+  });
+
+  it('gives each Gmail request its own 10 second limit', async () => {
+    vi.useFakeTimers();
+    const message = gmailMessage({ id: 'm1' });
+    stubApis({ messages: [message], claude: () => category('ignore') });
+    // Each Google request takes 6s: 18s in all, but none over the limit.
+    const fetchMock = vi.mocked(fetch);
+    const respond = fetchMock.getMockImplementation()!;
+    fetchMock.mockImplementation((input, init) => {
+      if (new URL(input as string | URL).host === 'api.anthropic.com') {
+        return respond(input, init);
+      }
+      return new Promise((resolve, reject) => {
+        init?.signal?.addEventListener('abort', () =>
+          reject(init.signal!.reason),
+        );
+        setTimeout(() => resolve(respond(input, init)), 6_000);
+      });
+    });
+    const email = await createEmail();
+
+    const result = email.triage();
+    await vi.advanceTimersByTimeAsync(18_000);
+
+    await expect(result).resolves.toMatchObject({
+      categories: { m1: 'ignore' },
+    });
   });
 });

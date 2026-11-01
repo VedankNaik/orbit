@@ -5,6 +5,7 @@ import { finishedOutput } from '../anthropic/finished-output.js';
 import type { Env } from '../config/env.validation.js';
 import { googleAccessToken } from '../google/access-token.js';
 import { getJson } from '../http/get-json.js';
+import { withTimeout } from '../http/with-timeout.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 
 /** Raw text for each Briefing section, or "<Section> unavailable". */
@@ -122,19 +123,11 @@ export class BriefingService {
     section: string,
     load: (signal: AbortSignal) => Promise<string>,
   ): Promise<string> {
-    const controller = new AbortController();
-    const timer = setTimeout(
-      () =>
-        controller.abort(new Error(`timed out after ${FETCH_TIMEOUT_MS}ms`)),
-      FETCH_TIMEOUT_MS,
-    );
     try {
-      return await load(controller.signal);
+      return await withTimeout(FETCH_TIMEOUT_MS, load);
     } catch (err) {
       this.logger.warn(`${section} fetch failed: ${String(err)}`);
       return `${section} unavailable`;
-    } finally {
-      clearTimeout(timer);
     }
   }
 
