@@ -29,10 +29,10 @@ services:
       retries: 5
     restart: unless-stopped
 
-  # Loads the committed Daily Briefing workflow into n8n before it starts, so
+  # Loads and publishes every committed workflow in n8n/ before n8n starts, so
   # n8n/ is the source of truth. Re-importing a published workflow fails, hence
   # unpublish (which itself fails on first boot, when there is nothing to
-  # unpublish).
+  # unpublish). Workflow IDs are read from each file's "id".
   n8n-import:
     <<: *n8n-base
     # Merge keys replace lists wholesale, so n8n_data is repeated here.
@@ -42,9 +42,10 @@ services:
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >-
-        n8n unpublish:workflow --id=orbitDailyBrief1;
-        n8n import:workflow --input=/workflows/daily-briefing.json &&
-        n8n publish:workflow --id=orbitDailyBrief1
+        ids=$$(node -e 'for (const f of process.argv.slice(1)) console.log(require(f).id)' /workflows/*.json) || exit 1;
+        for id in $$ids; do n8n unpublish:workflow --id=$$id; done;
+        n8n import:workflow --separate --input=/workflows || exit 1;
+        for id in $$ids; do n8n publish:workflow --id=$$id || exit 1; done
 
   n8n:
     <<: *n8n-base

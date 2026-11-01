@@ -28,15 +28,28 @@ Two ways to get the Briefing in Telegram:
 - **Daily at 8am IST**: the [Daily Briefing](n8n/daily-briefing.json) Trigger calls `GET /briefing/run`.
 - **On demand**: send the `/briefing` Command to the bot from the chat set in `TELEGRAM_CHAT_ID`.
 
+## Notes (RAG)
+
+The Ingest re-indexes the markdown Notes in `NOTES_DIR` so `/ask` answers from them:
+
+- **Nightly at midnight IST**: the [RAG Ingest](n8n/rag-ingest.json) Trigger calls `POST /rag/ingest`.
+- **On demand**: open RAG Ingest in n8n and click **Execute workflow**.
+
+Each run's last node, _Log Ingest result_, records the chunk count in the n8n execution log (e.g. `Indexed 12 chunks from 3 notes (4 newly embedded, 1 removed)`).
+
 ## n8n workflows
 
-Each n8n workflow is a Trigger, kept in [n8n/](n8n/) as exported JSON. On every `docker compose up`, the `n8n-import` service imports and publishes the Daily Briefing workflow before n8n starts, so edits made in the n8n editor are overwritten. To change a workflow, edit it in the editor, then export it over the committed file:
+Each n8n workflow is a Trigger, kept in [n8n/](n8n/) as exported JSON. On every `docker compose up`, the `n8n-import` service imports and publishes every workflow in [n8n/](n8n/) before n8n starts, so edits made in the n8n editor are overwritten. To change a workflow, edit it in the editor, then export it over the committed file:
 
 ```bash
 docker compose exec n8n n8n export:workflow --id=orbitDailyBrief1 --pretty --output=/tmp/wf.json
 docker compose cp n8n:/tmp/wf.json n8n/daily-briefing.json
 ```
 
+| Workflow       | ID                 | File                                               |
+| -------------- | ------------------ | -------------------------------------------------- |
+| Daily Briefing | `orbitDailyBrief1` | [n8n/daily-briefing.json](n8n/daily-briefing.json) |
+| RAG Ingest     | `orbitRagIngest01` | [n8n/rag-ingest.json](n8n/rag-ingest.json)         |
 ## Local development
 
 ```bash

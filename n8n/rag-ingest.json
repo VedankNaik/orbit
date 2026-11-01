@@ -1,0 +1,104 @@
+{
+  "id": "orbitRagIngest01",
+  "name": "RAG Ingest",
+  "nodes": [
+    {
+      "id": "0d6b2f4a-3c8e-4f1b-a5d7-6e9c1b2a4f31",
+      "name": "Run manually",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [0, -100],
+      "parameters": {}
+    },
+    {
+      "id": "7a1e9c3d-5b2f-4d6a-8e0c-3f4b7d9a1c42",
+      "name": "Every night at midnight IST",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [0, 100],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "cronExpression",
+              "expression": "0 0 * * *"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "c4f8a2b6-9d1e-4a3c-b7e5-2d6f0a8c3e53",
+      "name": "Run Ingest",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [220, 0],
+      "parameters": {
+        "method": "POST",
+        "url": "http://orbit:3000/rag/ingest",
+        "options": {
+          "timeout": 600000
+        }
+      }
+    },
+    {
+      "id": "e2b7d5f9-4a6c-4e8b-9c1d-5a3f7b0e2d64",
+      "name": "Log Ingest result",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [440, 0],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "f1c3e5a7-2b4d-4f6a-8c0e-1d3f5b7a9c75",
+              "name": "summary",
+              "value": "=Indexed {{ $json.chunks }} chunks from {{ $json.files }} notes ({{ $json.added }} newly embedded, {{ $json.removed }} removed)",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Run manually": {
+      "main": [
+        [
+          {
+            "node": "Run Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every night at midnight IST": {
+      "main": [
+        [
+          {
+            "node": "Run Ingest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Run Ingest": {
+      "main": [
+        [
+          {
+            "node": "Log Ingest result",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "settings": {
+    "executionOrder": "v1",
+    "timezone": "Asia/Kolkata"
+  }
+}
