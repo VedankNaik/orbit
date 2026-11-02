@@ -14,7 +14,9 @@ Personal AI assistant built to learn modern AI engineering and display on portfo
 | Layer | Technology | Why |
 |---|---|---|
 | Backend | NestJS (TypeScript) | Enterprise standard, profile weight, DI maps cleanly to agent modules |
-| LLM | Anthropic Claude API (`@anthropic-ai/sdk`) | Best reasoning, cheap at personal scale (~$3-10/month) |
+| LLM | `openai/gpt-oss-120b` on Groq (free tier) | Free with no card; was Claude until ADR 0003 |
+| Speech-to-text | Whisper on Groq (free tier) | Voice Notes; see ADR 0002 |
+| Embeddings | Voyage AI `voyage-4` | Anthropic has no embeddings API; see ADR 0001 |
 | Agent orchestration | LangGraph.js (`@langchain/langgraph`) | Industry standard for stateful agents, appears on job descriptions |
 | Vector DB / RAG | Chroma | Easy local setup, JS client available |
 | Visual orchestration | n8n (self-hosted via Docker) | Provides visual workflow diagram for portfolio, triggers NestJS via HTTP |
@@ -34,13 +36,10 @@ Personal AI assistant built to learn modern AI engineering and display on portfo
 n8n hides the engineering. Built core logic in NestJS so you can explain every layer in interviews. n8n is the visible orchestration layer only.
 
 ### Why not LangChain/Vercel AI SDK as primary
-Raw Anthropic SDK for primitives first. LangGraph only when agent state gets complex. Learn what frameworks abstract before using them.
+Raw HTTP calls to the model API for primitives first. LangGraph only when agent state gets complex. Learn what frameworks abstract before using them.
 
-### Token cost estimate
-- Daily briefing: ~$0.01/day
-- Email triage: ~$0.05-0.10/day
-- RAG queries: ~$0.05-0.10/day
-- Total: ~$3-10/month (use Haiku for simple tasks to reduce further)
+### Cost
+$0/month. Groq's and Voyage's free tiers cover personal use; the trade-off is Groq's rate limits (see ADR 0003).
 
 ---
 
@@ -106,7 +105,7 @@ orbit/
 npm i -g @nestjs/cli
 nest new orbit
 cd orbit
-npm install @anthropic-ai/sdk @nestjs/schedule @nestjs/config
+npm install @nestjs/schedule @nestjs/config
 npm install telegraf
 npm install -D @types/node
 ```
@@ -114,7 +113,7 @@ npm install -D @types/node
 Start with `BriefingModule`:
 - `GET /briefing/run` endpoint
 - Fetch weather (OpenWeatherMap) + news (NewsAPI) + calendar (Google Calendar API)
-- Pass to Claude: "summarize my day"
+- Pass to the LLM: "summarize my day"
 - Send result to Telegram
 - n8n calls this endpoint on cron (8am daily)
 
@@ -126,7 +125,7 @@ Start with `BriefingModule`:
 - Screenshot n8n workflow
 - Record demo GIF of Telegram receiving morning briefing
 - Deploy to Railway/DigitalOcean — "production" matters
-- README tags: `TypeScript` `NestJS` `AI Agents` `LangGraph` `RAG` `Vector DB` `n8n` `Claude API` `Docker`
+- README tags: `TypeScript` `NestJS` `AI Agents` `LangGraph` `RAG` `Vector DB` `n8n` `Groq` `Docker`
 
 ---
 

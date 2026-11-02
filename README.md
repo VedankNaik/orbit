@@ -48,6 +48,8 @@ Send the `/emails` Command to run Triage on your 10 most recent unread inbox ema
 
 Orbit never sends email. Pending drafts live in memory, so a restart forgets them; run `/emails` again.
 
+Orbit's language model runs on Groq's free tier, which allows only a few thousand tokens a minute, so a Triage of 10 emails can take a few minutes. Orbit waits out each rate limit on its own. If the daily limit is spent, `/emails` apologises; try again the next day.
+
 ## Tasks
 
 The `/task` Command works on your default Google Tasks list:
