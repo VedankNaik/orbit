@@ -1,13 +1,17 @@
 import { Injectable, Logger, OnApplicationBootstrap } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SchedulerRegistry } from '@nestjs/schedule';
+import { CronJob } from 'cron';
 import type { Env } from '../config/env.validation.js';
 import { NudgerService } from './nudger.service.js';
 
-// The interval's name in the SchedulerRegistry.
-const INTERVAL_NAME = 'nudger';
+// The cron job's name in the SchedulerRegistry.
+const JOB_NAME = 'nudger';
 
-/** Runs the Nudger's check on startup and every NUDGER_INTERVAL_MINUTES. */
+/**
+ * Runs the Nudger's check on startup and on the clock every
+ * NUDGER_INTERVAL_MINUTES (every 5: at :00, :05, :10 and so on).
+ */
 @Injectable()
 export class NudgerScheduler implements OnApplicationBootstrap {
   private readonly logger = new Logger(NudgerScheduler.name);
@@ -21,15 +25,19 @@ export class NudgerScheduler implements OnApplicationBootstrap {
   ) {}
 
   /**
-   * Checks now, so a restart doesn't delay alerts, then on every interval.
-   * The registry clears the interval on shutdown.
+   * Checks now, so a restart doesn't delay alerts, then on the cron. An
+   * interval that doesn't divide 60 gives a shorter gap at the hour, never a
+   * longer one. The registry stops the job on shutdown.
    */
   onApplicationBootstrap(): void {
     const minutes = this.config.get('NUDGER_INTERVAL_MINUTES', { infer: true });
-    this.scheduler.addInterval(
-      INTERVAL_NAME,
-      setInterval(() => void this.tick(), minutes * 60_000),
-    );
+    const job = CronJob.from({
+      cronTime: `*/${minutes} * * * *`,
+      onTick: () => void this.tick(),
+      timeZone: this.config.get('TZ', { infer: true }),
+    });
+    this.scheduler.addCronJob(JOB_NAME, job);
+    job.start();
     void this.tick();
   }
 

@@ -7,13 +7,16 @@ import { NudgerModule } from './nudger.module.js';
 import { NudgerService } from './nudger.service.js';
 
 const MINUTE = 60_000;
+// 10:00:30 IST on Monday 2 November 2026: 30 seconds past a minute mark.
+const NOW = new Date('2026-11-02T04:30:30Z');
 
 describe('NudgerScheduler', () => {
-  let app: INestApplication;
+  let app: INestApplication | undefined;
   let check: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
-    vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.setSystemTime(NOW);
     vi.spyOn(Telegraf.prototype, 'launch').mockResolvedValue();
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
@@ -52,11 +55,12 @@ describe('NudgerScheduler', () => {
     await app.init();
   }
 
-  it('checks on startup, then every NUDGER_INTERVAL_MINUTES', async () => {
+  it('checks on startup, then on the clock every NUDGER_INTERVAL_MINUTES', async () => {
     await start({ NUDGER_INTERVAL_MINUTES: 2 });
     expect(check).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(2 * MINUTE - 1);
+    // 10:02:00, the next mark.
+    await vi.advanceTimersByTimeAsync(1.5 * MINUTE - 1);
     expect(check).toHaveBeenCalledTimes(1);
     await vi.advanceTimersByTimeAsync(1);
     expect(check).toHaveBeenCalledTimes(2);
@@ -88,7 +92,8 @@ describe('NudgerScheduler', () => {
 
   it('stops checking once the app shuts down', async () => {
     await start();
-    await app.close();
+    await app?.close();
+    app = undefined;
     check.mockClear();
 
     await vi.advanceTimersByTimeAsync(10 * MINUTE);

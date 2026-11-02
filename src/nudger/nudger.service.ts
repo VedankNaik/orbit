@@ -8,6 +8,7 @@ import { withTimeout } from '../http/with-timeout.js';
 import { GoogleTasksService } from '../tasks/google-tasks.service.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 import { todayIn } from '../time/today.js';
+import { MEETING_LEAD_MINUTES } from './meeting-lead.js';
 
 /** Something to alert on: `key` identifies it so it's alerted only once. */
 interface Alert {
@@ -29,8 +30,9 @@ interface SavedState {
 
 // Bounds the Calendar fetch, so a hung API can't stall the check.
 const FETCH_TIMEOUT_MS = 10_000;
+const MINUTE_MS = 60_000;
 // How far ahead a meeting is alerted.
-const MEETING_LEAD_MS = 15 * 60_000;
+const MEETING_LEAD_MS = MEETING_LEAD_MINUTES * MINUTE_MS;
 // An unchecked checkbox item ("- [ ] text" or "* [ ] text"), capturing its text.
 const OPEN_TODO = /^\s*[-*+]\s+\[ \]\s+(.+?)\s*$/;
 // A date in a todo's text, as YYYY-MM-DD.
@@ -183,7 +185,7 @@ export class NudgerService implements OnModuleInit {
       const start = new Date(event.start.dateTime);
       // The API also returns meetings already under way.
       if (start.getTime() <= now) return [];
-      const minutes = Math.round((start.getTime() - now) / 60_000);
+      const minutes = Math.round((start.getTime() - now) / MINUTE_MS);
       return [
         {
           key: `event:${event.id}`,

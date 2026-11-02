@@ -1,4 +1,5 @@
 import Joi from 'joi';
+import { MEETING_LEAD_MINUTES } from '../nudger/meeting-lead.js';
 
 export interface Env {
   PORT: number;
@@ -51,9 +52,13 @@ const envSchema = Joi.object<Env>({
   VOYAGE_API_KEY: Joi.string().required(),
   // Markdown checkbox list the Nudger reads for overdue todos.
   TODO_FILE: Joi.string().required(),
-  // How often the Nudger checks. At most its 15-minute meeting lead, so no
+  // How often the Nudger checks. At most its meeting lead, so no
   // meeting starts between two checks unalerted.
-  NUDGER_INTERVAL_MINUTES: Joi.number().integer().min(1).max(15).default(5),
+  NUDGER_INTERVAL_MINUTES: Joi.number()
+    .integer()
+    .min(1)
+    .max(MEETING_LEAD_MINUTES)
+    .default(5),
   // Where the Nudger records what it's alerted on, so a restart doesn't
   // alert again.
   NUDGER_STATE_FILE: Joi.string().default('data/nudger.json'),
