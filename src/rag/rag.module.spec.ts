@@ -10,17 +10,34 @@ import { Telegraf, Telegram } from 'telegraf';
 import { claudeMessage } from '../../test/fakes/claude.js';
 import { FakeChroma } from '../../test/fakes/fake-chroma.js';
 import { json } from '../../test/fakes/http.js';
-import { commandUpdate, fakeBotInfo } from '../../test/fakes/telegram.js';
+import {
+  callsTo as telegramCalls,
+  commandUpdate,
+  fakeBotInfo,
+  voiceUpdate,
+} from '../../test/fakes/telegram.js';
 import { RagModule } from './rag.module.js';
 
 const answer = 'You are building Orbit.';
+const voiceAudio = 'ogg-audio-bytes';
+const transcript = 'What am I building?';
 
-/** Stubs global fetch so Voyage embeds every input and Claude answers. */
+/**
+ * Stubs global fetch so Voyage embeds every input, Claude answers, Telegram
+ * serves voice notes and Whisper transcribes them.
+ */
 function stubApis() {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: string | URL, init?: RequestInit) => {
-      if (new URL(input).host === 'api.anthropic.com') {
+      const { host } = new URL(input);
+      if (host === 'api.telegram.org') {
+        return Promise.resolve(new Response(voiceAudio));
+      }
+      if (host === 'api.openai.com') {
+        return Promise.resolve(json({ text: transcript }));
+      }
+      if (host === 'api.anthropic.com') {
         return Promise.resolve(
           json(
             claudeMessage(JSON.stringify({ answer, sources: ['ideas.md'] })),
@@ -47,7 +64,13 @@ describe('RagModule', () => {
   beforeEach(async () => {
     callApi = vi
       .spyOn(Telegram.prototype, 'callApi')
-      .mockResolvedValue({} as never);
+      .mockImplementation((method: string) =>
+        Promise.resolve(
+          (method === 'getFile'
+            ? { file_id: 'voice-1', file_path: 'voice/file_1.oga' }
+            : {}) as never,
+        ),
+      );
     vi.spyOn(Telegraf.prototype, 'launch').mockResolvedValue();
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
     notesDir = await mkdtemp(join(tmpdir(), 'orbit-notes-'));
@@ -66,6 +89,7 @@ describe('RagModule', () => {
               NOTES_DIR: notesDir,
               VOYAGE_API_KEY: 'voyage-key',
               ANTHROPIC_API_KEY: 'anthropic-key',
+              OPENAI_API_KEY: 'openai-key',
               TELEGRAM_BOT_TOKEN: '123456:test-token',
               TELEGRAM_CHAT_ID: '42',
             }),
@@ -183,6 +207,112 @@ describe('RagModule', () => {
 
       expect(callApi).not.toHaveBeenCalledWith(
         'sendMessage',
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('voice notes', () => {
+    let bot: Telegraf;
+
+    beforeEach(async () => {
+      await request(app.getHttpServer()).post('/rag/ingest').expect(200);
+      bot = app.get(Telegraf);
+      fakeBotInfo(bot);
+    });
+
+    /** The audio file sent to Whisper, if any. */
+    function whisperedFile(): File | undefined {
+      const call = vi
+        .mocked(fetch)
+        .mock.calls.find(
+          ([input]) => new URL(input as string | URL).host === 'api.openai.com',
+        );
+      const file = (call?.[1]?.body as FormData | undefined)?.get('file');
+      return file instanceof File ? file : undefined;
+    }
+
+    /** Answers requests to `host` with `response`, and the rest as before. */
+    function stubHost(host: string, response: () => Response) {
+      const apis = fetch;
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((input: string | URL, init?: RequestInit) =>
+          new URL(input).host === host
+            ? Promise.resolve(response())
+            : apis(input, init),
+        ),
+      );
+    }
+
+    it('transcribes the voice note and answers it as /ask would', async () => {
+      await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
+
+      // Whisper rejects Telegram's .oga extension; it's the same OGG audio.
+      expect(whisperedFile()?.name).toBe('voice.ogg');
+      await expect(whisperedFile()?.text()).resolves.toBe(voiceAudio);
+      expect(callApi).toHaveBeenCalledWith(
+        'sendMessage',
+        expect.objectContaining({
+          chat_id: '42',
+          text: `${answer}\n\nSources: ideas.md`,
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('tells the user when the voice note could not be transcribed', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+      stubHost('api.openai.com', () => json({ error: 'overloaded' }, 500));
+
+      await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
+
+      expect(callApi).toHaveBeenCalledWith(
+        'sendMessage',
+        expect.objectContaining({
+          chat_id: '42',
+          text: "Sorry, I couldn't make out that voice note. Try again later.",
+        }),
+        expect.anything(),
+      );
+    });
+
+    it('ignores voice notes from any other chat', async () => {
+      await bot.handleUpdate(voiceUpdate(999, 'voice-1'));
+
+      expect(whisperedFile()).toBeUndefined();
+      expect(telegramCalls(callApi, 'sendMessage')).toEqual([]);
+    });
+
+    it('asks again instead of querying when no speech was heard', async () => {
+      stubHost('api.openai.com', () => json({ text: ' ' }));
+
+      await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
+
+      expect(telegramCalls(callApi, 'sendMessage')).toEqual([
+        expect.objectContaining({
+          chat_id: '42',
+          text: "I didn't catch a question in that voice note. Try again.",
+        }),
+      ]);
+    });
+
+    it('tells the user when the voice note could not be downloaded', async () => {
+      vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
+      stubHost(
+        'api.telegram.org',
+        () => new Response('Not Found', { status: 404 }),
+      );
+
+      await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
+
+      expect(whisperedFile()).toBeUndefined();
+      expect(callApi).toHaveBeenCalledWith(
+        'sendMessage',
+        expect.objectContaining({
+          chat_id: '42',
+          text: "Sorry, I couldn't get that voice note. Try again later.",
+        }),
         expect.anything(),
       );
     });

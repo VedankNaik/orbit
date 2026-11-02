@@ -69,3 +69,22 @@ export function callsTo(
     .filter(([m]) => m === method)
     .map(([, payload]) => payload);
 }
+
+/** An update carrying a voice note from `chatId`, stored as file `fileId`. */
+export function voiceUpdate(chatId: number, fileId: string): Update {
+  return {
+    update_id: 3,
+    message: {
+      message_id: 1,
+      date: 0,
+      chat: { id: chatId, type: 'private', first_name: 'User' },
+      from: { id: chatId, is_bot: false, first_name: 'User' },
+      voice: {
+        file_id: fileId,
+        file_unique_id: `${fileId}-unique`,
+        duration: 3,
+        mime_type: 'audio/ogg',
+      },
+    },
+  };
+}

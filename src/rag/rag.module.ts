@@ -13,6 +13,7 @@ import {
 import { RagController } from './rag.controller.js';
 import { RagService } from './rag.service.js';
 import { VoyageService } from './voyage.service.js';
+import { WhisperService } from './whisper.service.js';
 
 @Module({
   imports: [AnthropicModule, TelegramModule],
@@ -32,6 +33,7 @@ import { VoyageService } from './voyage.service.js';
       inject: [ConfigService],
     },
     VoyageService,
+    WhisperService,
     AnswerService,
     RagService,
   ],
@@ -40,22 +42,47 @@ export class RagModule implements OnModuleInit {
   constructor(
     private readonly telegram: TelegramService,
     private readonly rag: RagService,
+    private readonly whisper: WhisperService,
   ) {}
 
   onModuleInit(): void {
     this.telegram.command('ask', async (question) => {
       if (!question) return this.telegram.send('Usage: /ask <question>');
-      let answer: RagAnswer;
+      await this.ask(question);
+    });
+    // A Voice Note is a spoken /ask.
+    this.telegram.voice(async (audio) => {
+      let question: string;
       try {
-        answer = await this.rag.query(question);
+        question = await this.whisper.transcribe(audio);
       } catch (err) {
         // Reply so the user isn't left waiting; rethrown to be logged.
         await this.telegram.send(
-          "Sorry, I couldn't answer that. Try again later.",
+          "Sorry, I couldn't make out that voice note. Try again later.",
         );
         throw err;
       }
-      await this.telegram.send(withSources(answer));
+      if (!question) {
+        return this.telegram.send(
+          "I didn't catch a question in that voice note. Try again.",
+        );
+      }
+      await this.ask(question);
     });
+  }
+
+  /** Sends the answer to a RAG Query, or an apology if it fails. */
+  private async ask(question: string): Promise<void> {
+    let answer: RagAnswer;
+    try {
+      answer = await this.rag.query(question);
+    } catch (err) {
+      // Reply so the user isn't left waiting; rethrown to be logged.
+      await this.telegram.send(
+        "Sorry, I couldn't answer that. Try again later.",
+      );
+      throw err;
+    }
+    await this.telegram.send(withSources(answer));
   }
 }

@@ -6,7 +6,9 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Telegraf, type Telegram } from 'telegraf';
+import { message } from 'telegraf/filters';
 import type { Env } from '../config/env.validation.js';
+import { HttpError } from '../http/get-json.js';
 import { withTimeout } from '../http/with-timeout.js';
 
 /** An inline button: its label, and the action button() handlers match. */
@@ -21,6 +23,8 @@ type TelegrafSignal = NonNullable<Parameters<Telegram['callApi']>[2]>['signal'];
 const MAX_MESSAGE_LENGTH = 4096;
 // Bounds each send, so a hung Telegram API can't stall the caller.
 const SEND_TIMEOUT_MS = 10_000;
+// Bounds a voice note's download; Telegram caps bot downloads at 20MB.
+const DOWNLOAD_TIMEOUT_MS = 30_000;
 
 @Injectable()
 export class TelegramService
@@ -133,6 +137,45 @@ export class TelegramService
     this.bot.command(name, async (ctx) => {
       if (String(ctx.chat.id) !== this.chatId) return;
       await handler(ctx.payload.trim());
+    });
+  }
+
+  /**
+   * Registers a handler for Voice Notes, passed the downloaded audio. It's
+   * held in memory only, never written to disk. Voice Notes from any chat
+   * other than TELEGRAM_CHAT_ID are ignored. Register before bootstrap, as
+   * with command().
+   */
+  voice(handler: (audio: File) => Promise<unknown>): void {
+    this.bot.on(message('voice'), async (ctx) => {
+      if (String(ctx.chat.id) !== this.chatId) return;
+      const fileId = ctx.message.voice.file_id;
+      let audio: Blob;
+      try {
+        const file = await withTimeout(SEND_TIMEOUT_MS, (signal) =>
+          this.bot.telegram.callApi(
+            'getFile',
+            { file_id: fileId },
+            { signal: signal as TelegrafSignal },
+          ),
+        );
+        // Has file_path already, so this builds the URL without a request.
+        const link = await this.bot.telegram.getFileLink(file);
+        audio = await withTimeout(DOWNLOAD_TIMEOUT_MS, async (signal) => {
+          const res = await fetch(link, { signal });
+          if (!res.ok) throw new HttpError(res.status, link, 'GET');
+          return res.blob();
+        });
+      } catch (err) {
+        // Reply so the user isn't left waiting; rethrown to be logged.
+        await this.send(
+          "Sorry, I couldn't get that voice note. Try again later.",
+        );
+        throw err;
+      }
+      // Telegram stores Voice Notes as OGG/Opus but names them .oga, an
+      // extension Whisper doesn't accept.
+      await handler(new File([audio], 'voice.ogg', { type: 'audio/ogg' }));
     });
   }
 

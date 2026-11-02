@@ -15,7 +15,11 @@ _Avoid_: task (that's a Google Tasks item)
 
 ## RAG Query
 
-A natural-language question answered by retrieving relevant Chunks from the Chroma vector DB and passing them with the question to Claude.
+A natural-language question answered by retrieving relevant Chunks from the Chroma vector DB and passing them with the question to Claude. Asked with `/ask <question>` or a Voice Note.
+
+## Voice Note
+
+A Telegram voice message sent to the bot. Transcribed by OpenAI Whisper and answered as a RAG Query, in text.
 
 ## Note
 

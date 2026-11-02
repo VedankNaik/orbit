@@ -21,6 +21,7 @@ export default defineConfig({
       GOOGLE_REFRESH_TOKEN: 'test-refresh-token',
       NOTES_DIR: './notes',
       VOYAGE_API_KEY: 'test-voyage-key',
+      OPENAI_API_KEY: 'test-openai-key',
       TODO_FILE: './todo.md',
     },
   },

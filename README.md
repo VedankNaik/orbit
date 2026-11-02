@@ -37,6 +37,8 @@ The Ingest re-indexes the markdown Notes in `NOTES_DIR` so `/ask` answers from t
 
 Each run's last node, _Log Ingest result_, records the chunk count in the n8n execution log (e.g. `Indexed 12 chunks from 3 notes (4 newly embedded, 1 removed)`).
 
+To ask by voice, send the bot a Voice Note instead of `/ask`: OpenAI Whisper transcribes it (needs `OPENAI_API_KEY`) and the answer arrives as text. The audio is held in memory only, never written to disk.
+
 ## Email
 
 Send the `/emails` Command to run Triage on your 10 most recent unread inbox emails. Each urgent or FYI email arrives as its own message with a drafted reply and two buttons:
