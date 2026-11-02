@@ -57,8 +57,7 @@ export class AnswerService {
         user: `${excerpts}\n<question>\n${question}\n</question>`,
         maxTokens: ANSWER_MAX_TOKENS,
       },
-      'answer',
-      ANSWER_SCHEMA,
+      { name: 'answer', schema: ANSWER_SCHEMA },
     );
 
     // Only a Note the model was actually given can back the answer.

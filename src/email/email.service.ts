@@ -178,8 +178,7 @@ export class EmailService {
           user: emailContent(email),
           maxTokens: CATEGORISE_MAX_TOKENS,
         },
-        'category',
-        CATEGORISE_SCHEMA,
+        { name: 'category', schema: CATEGORISE_SCHEMA },
       );
       return category;
     } catch (err) {

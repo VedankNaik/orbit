@@ -1,6 +1,7 @@
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { chatReply, chatRequests, rateLimited } from '../../test/fakes/groq.js';
+import { json } from '../../test/fakes/http.js';
 import { LlmModule } from './llm.module.js';
 import { LlmService, UnfinishedOutputError } from './llm.service.js';
 
@@ -69,8 +70,7 @@ describe('LlmService', () => {
     await expect(
       llm.json<{ answer: string }>(
         { system: 'Answer.', user: 'Meaning?', maxTokens: 512 },
-        'answer',
-        ANSWER_SCHEMA,
+        { name: 'answer', schema: ANSWER_SCHEMA },
       ),
     ).resolves.toEqual({ answer: '42' });
 
@@ -102,6 +102,62 @@ describe('LlmService', () => {
     await expect(
       llm.text({ system: '', user: 'Hi', maxTokens: 512 }, 'greeting'),
     ).rejects.toThrow(UnfinishedOutputError);
+  });
+
+  it.each([
+    [
+      'Groq rejects the reply as not matching the schema',
+      () =>
+        json(
+          {
+            error: {
+              message: 'Generated JSON does not match the expected schema.',
+              code: 'json_validate_failed',
+            },
+          },
+          400,
+        ),
+    ],
+    ['the reply is not JSON', () => chatReply('Sure! Here it is:')],
+  ])('json() throws UnfinishedOutputError when %s', async (_, reply) => {
+    stubReplies(reply);
+    const llm = await createLlm();
+
+    await expect(
+      llm.json(
+        { system: '', user: 'Meaning?', maxTokens: 512 },
+        { name: 'answer', schema: ANSWER_SCHEMA },
+      ),
+    ).rejects.toThrow(UnfinishedOutputError);
+  });
+
+  it.each([
+    ['a server error', () => Promise.resolve(json({ error: {} }, 503))],
+    ['a network failure', () => Promise.reject(new TypeError('fetch failed'))],
+  ])('retries after %s', async (_, failure) => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    fetchMock = vi
+      .fn()
+      .mockImplementationOnce(failure)
+      .mockResolvedValue(chatReply('Hello.'));
+    vi.stubGlobal('fetch', fetchMock);
+    const llm = await createLlm();
+
+    const reply = llm.text({ system: '', user: 'Hi', maxTokens: 512 }, 'reply');
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    await expect(reply).resolves.toBe('Hello.');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('fails at once when Groq asks for a long wait, as when the daily limit is spent', async () => {
+    stubReplies(() => rateLimited(3_600));
+    const llm = await createLlm();
+
+    await expect(
+      llm.text({ system: '', user: 'Hi', maxTokens: 512 }, 'reply'),
+    ).rejects.toThrow('429');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
   it('waits as long as Groq asks and retries when rate limited', async () => {

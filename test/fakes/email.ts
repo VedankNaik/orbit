@@ -1,4 +1,9 @@
-import { chatReply, userPrompt, type ChatRequest } from './groq.js';
+import {
+  chatReply,
+  chatRequests,
+  userPrompt,
+  type ChatRequest,
+} from './groq.js';
 import { json } from './http.js';
 
 export interface MessagePart {
@@ -96,7 +101,9 @@ export function stubEmailApis({
         );
       }
       case 'api.groq.com':
-        return Promise.resolve(llm(llmRequest(init)));
+        return Promise.resolve(
+          llm(asLlmRequest(JSON.parse(init?.body as string) as ChatRequest)),
+        );
       default:
         throw new Error(`Unexpected request to ${url.host}`);
     }
@@ -105,8 +112,7 @@ export function stubEmailApis({
   return fetchMock;
 }
 
-function llmRequest(init?: RequestInit): LlmRequest {
-  const request = JSON.parse(init?.body as string) as ChatRequest;
+function asLlmRequest(request: ChatRequest): LlmRequest {
   return {
     categorising: request.response_format !== undefined,
     prompt: userPrompt(request),
@@ -117,9 +123,7 @@ function llmRequest(init?: RequestInit): LlmRequest {
 export function llmRequests(
   fetchMock: ReturnType<typeof stubEmailApis>,
 ): LlmRequest[] {
-  return fetchMock.mock.calls
-    .filter(([input]) => new URL(input).host === 'api.groq.com')
-    .map(([, init]) => llmRequest(init));
+  return chatRequests(fetchMock).map(asLlmRequest);
 }
 
 /** The model's categorisation reply. */

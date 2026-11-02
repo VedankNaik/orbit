@@ -12,7 +12,6 @@ export function chatCompletion(text: string, finishReason = 'stop') {
   return {
     id: 'chatcmpl-1',
     object: 'chat.completion',
-    model: 'openai/gpt-oss-120b',
     choices: [
       {
         index: 0,

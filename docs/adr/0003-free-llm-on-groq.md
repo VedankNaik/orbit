@@ -12,6 +12,6 @@ gpt-oss-120b is one of the few Groq models with strict JSON-schema output, which
 ## Consequences
 
 - Quality is a step below Claude, most noticeably in Email Drafts. The user reviews every draft anyway.
-- The free tier allows about 8,000 tokens a minute and 200,000 a day. LlmService therefore sends one request at a time and, on a 429, waits as long as Groq asks before retrying, up to 5 attempts. Email bodies are cut to 6,000 characters. A Triage of 10 emails can take a few minutes.
+- The free tier allows about 8,000 tokens a minute and 200,000 a day. LlmService therefore sends one request at a time and, on a 429, waits as long as Groq asks before retrying, up to 5 attempts. When Groq asks for more than a minute, which means the daily limit is spent, it fails at once rather than block every request behind it. Server errors and network failures are retried with backoff. A reply Groq rejects as not matching the schema counts as unfinished, the same as a cut-off reply, so one odd email doesn't sink a Triage. Email bodies are cut to 6,000 characters. A Triage of 10 emails can take a few minutes.
 - Every call uses one model. The old split, with Haiku for cheap tasks and Opus for drafts, existed to save money and no longer applies.
 - Groq's API follows OpenAI's format, so moving to another host of that format, or back to a paid model, only touches LlmService.

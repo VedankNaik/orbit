@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
 import { getJson } from '../http/get-json.js';
+import { groqAuth, groqUrl } from '../llm/groq.js';
 
 interface TranscriptionResponse {
   text: string;
@@ -27,12 +28,10 @@ export class WhisperService {
     form.append('file', audio);
     form.append('model', TRANSCRIPTION_MODEL);
     const { text } = await getJson<TranscriptionResponse>(
-      new URL('https://api.groq.com/openai/v1/audio/transcriptions'),
+      groqUrl('audio/transcriptions'),
       {
         method: 'POST',
-        headers: {
-          Authorization: `Bearer ${this.config.get('GROQ_API_KEY', { infer: true })}`,
-        },
+        headers: groqAuth(this.config),
         body: form,
         signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),
       },

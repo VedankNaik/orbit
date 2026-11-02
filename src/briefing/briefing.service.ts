@@ -83,17 +83,9 @@ export class BriefingService {
       {
         system: BRIEFING_PROMPT,
         user:
-          `<weather>
-${data.weather}
-</weather>
-` +
-          `<news>
-${data.news}
-</news>
-` +
-          `<calendar>
-${data.calendar}
-</calendar>`,
+          `<weather>\n${data.weather}\n</weather>\n` +
+          `<news>\n${data.news}\n</news>\n` +
+          `<calendar>\n${data.calendar}\n</calendar>`,
         maxTokens: BRIEFING_MAX_TOKENS,
       },
       'Briefing',
