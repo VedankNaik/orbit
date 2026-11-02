@@ -15,7 +15,7 @@ const validEnv = {
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
   NOTES_DIR: '/notes',
   VOYAGE_API_KEY: 'voyage-key',
-  OPENAI_API_KEY: 'openai-key',
+  GROQ_API_KEY: 'groq-key',
   TODO_FILE: '/todo.md',
 };
 

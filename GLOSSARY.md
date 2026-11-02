@@ -19,7 +19,7 @@ A natural-language question answered by retrieving relevant Chunks from the Chro
 
 ## Voice Note
 
-A Telegram voice message sent to the bot. Transcribed by OpenAI Whisper and answered as a RAG Query, in text.
+A Telegram voice message sent to the bot. Transcribed by Whisper on Groq and answered as a RAG Query, in text.
 
 ## Note
 

@@ -7,12 +7,13 @@ interface TranscriptionResponse {
   text: string;
 }
 
-const TRANSCRIPTION_MODEL = 'whisper-1';
+// Groq's fastest Whisper; plain whisper-large-v3 is a little more accurate.
+const TRANSCRIPTION_MODEL = 'whisper-large-v3-turbo';
 // Long voice notes take a while to transcribe; a hung request would
 // otherwise leave the user waiting forever.
 const TRANSCRIBE_TIMEOUT_MS = 60_000;
 
-/** Turns speech into text with OpenAI Whisper. */
+/** Turns speech into text with Whisper, hosted by Groq. */
 @Injectable()
 export class WhisperService {
   constructor(private readonly config: ConfigService<Env, true>) {}
@@ -26,11 +27,11 @@ export class WhisperService {
     form.append('file', audio);
     form.append('model', TRANSCRIPTION_MODEL);
     const { text } = await getJson<TranscriptionResponse>(
-      new URL('https://api.openai.com/v1/audio/transcriptions'),
+      new URL('https://api.groq.com/openai/v1/audio/transcriptions'),
       {
         method: 'POST',
         headers: {
-          Authorization: `Bearer ${this.config.get('OPENAI_API_KEY', { infer: true })}`,
+          Authorization: `Bearer ${this.config.get('GROQ_API_KEY', { infer: true })}`,
         },
         body: form,
         signal: AbortSignal.timeout(TRANSCRIBE_TIMEOUT_MS),

@@ -16,7 +16,7 @@ export interface Env {
   GOOGLE_REFRESH_TOKEN: string;
   NOTES_DIR: string;
   VOYAGE_API_KEY: string;
-  OPENAI_API_KEY: string;
+  GROQ_API_KEY: string;
   TODO_FILE: string;
   NUDGER_INTERVAL_MINUTES: number;
   NUDGER_STATE_FILE: string;
@@ -51,8 +51,8 @@ const envSchema = Joi.object<Env>({
   // Directory of markdown notes the RAG Ingest reads, searched recursively.
   NOTES_DIR: Joi.string().required(),
   VOYAGE_API_KEY: Joi.string().required(),
-  // Whisper transcribes Voice Notes sent to the bot.
-  OPENAI_API_KEY: Joi.string().required(),
+  // Groq's Whisper transcribes Voice Notes sent to the bot.
+  GROQ_API_KEY: Joi.string().required(),
   // Markdown checkbox list the Nudger reads for overdue todos.
   TODO_FILE: Joi.string().required(),
   // How often the Nudger checks. At most its meeting lead, so no

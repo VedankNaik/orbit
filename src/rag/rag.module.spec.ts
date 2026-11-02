@@ -34,7 +34,7 @@ function stubApis() {
       if (host === 'api.telegram.org') {
         return Promise.resolve(new Response(voiceAudio));
       }
-      if (host === 'api.openai.com') {
+      if (host === 'api.groq.com') {
         return Promise.resolve(json({ text: transcript }));
       }
       if (host === 'api.anthropic.com') {
@@ -89,7 +89,7 @@ describe('RagModule', () => {
               NOTES_DIR: notesDir,
               VOYAGE_API_KEY: 'voyage-key',
               ANTHROPIC_API_KEY: 'anthropic-key',
-              OPENAI_API_KEY: 'openai-key',
+              GROQ_API_KEY: 'groq-key',
               TELEGRAM_BOT_TOKEN: '123456:test-token',
               TELEGRAM_CHAT_ID: '42',
             }),
@@ -226,7 +226,7 @@ describe('RagModule', () => {
       const call = vi
         .mocked(fetch)
         .mock.calls.find(
-          ([input]) => new URL(input as string | URL).host === 'api.openai.com',
+          ([input]) => new URL(input as string | URL).host === 'api.groq.com',
         );
       const file = (call?.[1]?.body as FormData | undefined)?.get('file');
       return file instanceof File ? file : undefined;
@@ -263,7 +263,7 @@ describe('RagModule', () => {
 
     it('tells the user when the voice note could not be transcribed', async () => {
       vi.spyOn(Logger.prototype, 'error').mockImplementation(() => {});
-      stubHost('api.openai.com', () => json({ error: 'overloaded' }, 500));
+      stubHost('api.groq.com', () => json({ error: 'overloaded' }, 500));
 
       await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
 
@@ -285,7 +285,7 @@ describe('RagModule', () => {
     });
 
     it('asks again instead of querying when no speech was heard', async () => {
-      stubHost('api.openai.com', () => json({ text: ' ' }));
+      stubHost('api.groq.com', () => json({ text: ' ' }));
 
       await bot.handleUpdate(voiceUpdate(42, 'voice-1'));
 
