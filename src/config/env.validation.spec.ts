@@ -72,6 +72,12 @@ describe('validateEnv', () => {
     ).toMatchObject({ NUDGER_INTERVAL_MINUTES: 2 });
   });
 
+  it('defaults NUDGER_STATE_FILE to data/nudger.json', () => {
+    expect(validateEnv(validEnv)).toMatchObject({
+      NUDGER_STATE_FILE: 'data/nudger.json',
+    });
+  });
+
   it.each(['0', '-1', '1.5', '16', 'abc'])(
     'rejects a NUDGER_INTERVAL_MINUTES of %s',
     (value) => {

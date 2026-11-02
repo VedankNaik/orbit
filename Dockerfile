@@ -11,5 +11,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --omit=dev && npm cache clean --force
 COPY --from=build /app/dist ./dist
+# Owned by node, so the volume mounted here (Nudger state) is writable.
+RUN mkdir data && chown node:node data
 USER node
 CMD ["node", "dist/main.js"]

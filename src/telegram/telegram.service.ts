@@ -5,8 +5,9 @@ import {
   OnApplicationShutdown,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { Telegraf } from 'telegraf';
+import { Telegraf, type Telegram } from 'telegraf';
 import type { Env } from '../config/env.validation.js';
+import { withTimeout } from '../http/with-timeout.js';
 
 /** An inline button: its label, and the action button() handlers match. */
 export interface Button {
@@ -14,8 +15,12 @@ export interface Button {
   action: string;
 }
 
+type TelegrafSignal = NonNullable<Parameters<Telegram['callApi']>[2]>['signal'];
+
 // Telegram rejects a message text longer than this.
 const MAX_MESSAGE_LENGTH = 4096;
+// Bounds each send, so a hung Telegram API can't stall the caller.
+const SEND_TIMEOUT_MS = 10_000;
 
 @Injectable()
 export class TelegramService
@@ -36,10 +41,20 @@ export class TelegramService
     );
   }
 
-  /** Sends `text`, as several messages if it's over Telegram's limit. */
+  /**
+   * Sends `text`, as several messages if it's over Telegram's limit, giving
+   * up on a message Telegram hasn't answered within 10 seconds.
+   */
   async send(text: string): Promise<void> {
     for (const part of splitMessage(text)) {
-      await this.bot.telegram.sendMessage(this.chatId, part);
+      await withTimeout(SEND_TIMEOUT_MS, (signal) =>
+        this.bot.telegram.callApi(
+          'sendMessage',
+          { chat_id: this.chatId, text: part },
+          // Telegraf types it as abort-controller's polyfill, not Node's.
+          { signal: signal as TelegrafSignal },
+        ),
+      );
     }
   }
 

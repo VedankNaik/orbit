@@ -1,5 +1,6 @@
-import { readFile } from 'node:fs/promises';
-import { Injectable, Logger } from '@nestjs/common';
+import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { dirname } from 'node:path';
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
 import { calendarEvents, clockTime, eventTitle } from '../google/calendar.js';
@@ -19,6 +20,13 @@ interface Alert {
   forgetAt?: number;
 }
 
+/** What's been alerted on, as saved to NUDGER_STATE_FILE. */
+interface SavedState {
+  day: string;
+  /** Each key alerted on, with its forgetAt, or null if it has none. */
+  alerted: [string, number | null][];
+}
+
 // Bounds the Calendar fetch, so a hung API can't stall the check.
 const FETCH_TIMEOUT_MS = 10_000;
 // How far ahead a meeting is alerted.
@@ -34,18 +42,43 @@ const TODO_DATE = /\b(\d{4}-\d{2}-\d{2})\b/;
  * the same title in both is alerted on for each.
  */
 @Injectable()
-export class NudgerService {
+export class NudgerService implements OnModuleInit {
   private readonly logger = new Logger(NudgerService.name);
   /** Keys of what's been alerted on, each with its Alert's forgetAt. */
   private alerted = new Map<string, number | undefined>();
   /** The day `alerted` covers; a new day forgets what's due a daily alert. */
   private alertedDay = '';
+  /** The state last written to NUDGER_STATE_FILE, to skip unchanged writes. */
+  private saved = '';
 
   constructor(
     private readonly telegram: TelegramService,
     private readonly config: ConfigService<Env, true>,
     private readonly tasks: GoogleTasksService,
   ) {}
+
+  /** Picks up what was alerted on before a restart. */
+  async onModuleInit(): Promise<void> {
+    let json: string;
+    try {
+      json = await readFile(this.stateFile(), 'utf8');
+    } catch {
+      // Not there yet: nothing's been alerted on.
+      return;
+    }
+    try {
+      const { day, alerted } = JSON.parse(json) as SavedState;
+      this.alertedDay = day;
+      this.alerted = new Map(
+        alerted.map(([key, forgetAt]) => [key, forgetAt ?? undefined]),
+      );
+      this.saved = json;
+    } catch (err) {
+      this.logger.warn(
+        `Nudger state unreadable, starting afresh: ${String(err)}`,
+      );
+    }
+  }
 
   /**
    * Alerts on every meeting starting within the next 15 minutes not yet
@@ -69,6 +102,33 @@ export class NudgerService {
         continue;
       }
       this.alerted.set(key, forgetAt);
+    }
+    await this.save();
+  }
+
+  /**
+   * Writes what's been alerted on to NUDGER_STATE_FILE if it's changed. A
+   * failed write is logged; it's retried on the next check.
+   */
+  private async save(): Promise<void> {
+    const state: SavedState = {
+      day: this.alertedDay,
+      alerted: [...this.alerted].map(([key, forgetAt]) => [
+        key,
+        forgetAt ?? null,
+      ]),
+    };
+    const json = JSON.stringify(state);
+    if (json === this.saved) return;
+    const file = this.stateFile();
+    try {
+      await mkdir(dirname(file), { recursive: true });
+      // Written whole then swapped in, so a crash can't leave it half-written.
+      await writeFile(`${file}.tmp`, json);
+      await rename(`${file}.tmp`, file);
+      this.saved = json;
+    } catch (err) {
+      this.logger.warn(`Nudger state failed to save: ${String(err)}`);
     }
   }
 
@@ -165,6 +225,10 @@ export class NudgerService {
       seen.set(text, n);
       return [{ key: `todo:${n}:${text}`, text: `Overdue todo: ${text}` }];
     });
+  }
+
+  private stateFile(): string {
+    return this.config.get('NUDGER_STATE_FILE', { infer: true });
   }
 
   private timeZone(): string {

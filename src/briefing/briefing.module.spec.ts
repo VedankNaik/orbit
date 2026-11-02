@@ -87,6 +87,7 @@ describe('BriefingModule', () => {
       expect(callApi).toHaveBeenCalledWith(
         'sendMessage',
         expect.objectContaining({ chat_id: '42', text: summary }),
+        expect.anything(),
       );
     });
   });
@@ -105,6 +106,7 @@ describe('BriefingModule', () => {
       expect(callApi).toHaveBeenCalledWith(
         'sendMessage',
         expect.objectContaining({ chat_id: '42', text: summary }),
+        expect.anything(),
       );
     });
 

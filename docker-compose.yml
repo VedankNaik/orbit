@@ -22,6 +22,8 @@ services:
     volumes:
       - ${NOTES_DIR:?NOTES_DIR must be set in .env}:/notes:ro
       - ${TODO_FILE:?TODO_FILE must be set in .env}:/todo.md:ro
+      # NUDGER_STATE_FILE's default, data/nudger.json, kept across restarts.
+      - orbit_data:/app/data
     depends_on:
       - chroma
     healthcheck:
@@ -69,5 +71,6 @@ services:
     restart: unless-stopped
 
 volumes:
+  orbit_data:
   n8n_data:
   chroma_data:

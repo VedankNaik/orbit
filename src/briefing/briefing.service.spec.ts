@@ -129,6 +129,7 @@ describe('BriefingService.run()', () => {
     expect(callApi).toHaveBeenCalledWith(
       'sendMessage',
       expect.objectContaining({ chat_id: '42', text: summary }),
+      expect.anything(),
     );
     const [request] = claudeRequests(fetchMock);
     expect(request.model).toBe('claude-haiku-5-5');
@@ -156,6 +157,7 @@ describe('BriefingService.run()', () => {
     expect(callApi).toHaveBeenCalledWith(
       'sendMessage',
       expect.objectContaining({ text: summary }),
+      expect.anything(),
     );
   });
 

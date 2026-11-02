@@ -41,6 +41,7 @@ describe('TelegramService', () => {
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     vi.restoreAllMocks();
   });
 
@@ -59,6 +60,7 @@ describe('TelegramService', () => {
     expect(callApi).toHaveBeenCalledWith(
       'sendMessage',
       expect.objectContaining({ chat_id: '42', text: 'hello' }),
+      expect.anything(),
     );
   });
 
@@ -77,6 +79,28 @@ describe('TelegramService', () => {
     await moduleRef.get(TelegramService).send('x'.repeat(5000));
 
     expect(sentTexts()).toEqual(['x'.repeat(4096), 'x'.repeat(904)]);
+  });
+
+  it('send() gives up on a message Telegram never answers', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    // Settles only when aborted, as a real hung request would.
+    callApi.mockImplementation(
+      (
+        _method: string,
+        _payload: unknown,
+        { signal }: { signal: AbortSignal },
+      ) =>
+        new Promise((_, reject) =>
+          signal.addEventListener('abort', () => reject(signal.reason)),
+        ),
+    );
+    const moduleRef = await createModule();
+
+    const sent = moduleRef.get(TelegramService).send('hello');
+    const failed = expect(sent).rejects.toThrow('timed out');
+    await vi.advanceTimersByTimeAsync(10_000);
+
+    await failed;
   });
 
   it('sendWithButtons() sends a row of inline buttons and returns the message id', async () => {

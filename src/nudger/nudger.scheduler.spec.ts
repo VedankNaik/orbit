@@ -1,4 +1,4 @@
-import { type INestApplication } from '@nestjs/common';
+import { Logger, type INestApplication } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { Test } from '@nestjs/testing';
@@ -8,7 +8,7 @@ import { NudgerService } from './nudger.service.js';
 
 const MINUTE = 60_000;
 
-describe('NudgerModule', () => {
+describe('NudgerScheduler', () => {
   let app: INestApplication;
   let check: ReturnType<typeof vi.spyOn>;
 
@@ -16,6 +16,7 @@ describe('NudgerModule', () => {
     vi.useFakeTimers({ toFake: ['Date', 'setInterval', 'clearInterval'] });
     vi.spyOn(Telegraf.prototype, 'launch').mockResolvedValue();
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
+    vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
     check = vi
       .spyOn(NudgerService.prototype, 'check')
       .mockResolvedValue(undefined);
@@ -51,14 +52,24 @@ describe('NudgerModule', () => {
     await app.init();
   }
 
-  it('checks every NUDGER_INTERVAL_MINUTES', async () => {
+  it('checks on startup, then every NUDGER_INTERVAL_MINUTES', async () => {
     await start({ NUDGER_INTERVAL_MINUTES: 2 });
+    expect(check).toHaveBeenCalledTimes(1);
 
     await vi.advanceTimersByTimeAsync(2 * MINUTE - 1);
-    expect(check).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
     expect(check).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(1);
+    expect(check).toHaveBeenCalledTimes(2);
     await vi.advanceTimersByTimeAsync(2 * MINUTE);
+    expect(check).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps checking after a check fails', async () => {
+    check.mockRejectedValueOnce(new Error('boom'));
+    await start();
+
+    await vi.advanceTimersByTimeAsync(5 * MINUTE);
+
     expect(check).toHaveBeenCalledTimes(2);
   });
 
@@ -78,6 +89,7 @@ describe('NudgerModule', () => {
   it('stops checking once the app shuts down', async () => {
     await start();
     await app.close();
+    check.mockClear();
 
     await vi.advanceTimersByTimeAsync(10 * MINUTE);
 

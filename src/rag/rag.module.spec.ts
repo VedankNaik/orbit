@@ -141,6 +141,7 @@ describe('RagModule', () => {
           chat_id: '42',
           text: `${answer}\n\nSources: ideas.md`,
         }),
+        expect.anything(),
       );
     });
 
@@ -153,6 +154,7 @@ describe('RagModule', () => {
           chat_id: '42',
           text: 'Usage: /ask <question>',
         }),
+        expect.anything(),
       );
     });
 
@@ -172,6 +174,7 @@ describe('RagModule', () => {
           chat_id: '42',
           text: "Sorry, I couldn't answer that. Try again later.",
         }),
+        expect.anything(),
       );
     });
 

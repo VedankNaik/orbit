@@ -17,6 +17,7 @@ export interface Env {
   VOYAGE_API_KEY: string;
   TODO_FILE: string;
   NUDGER_INTERVAL_MINUTES: number;
+  NUDGER_STATE_FILE: string;
 }
 
 const envSchema = Joi.object<Env>({
@@ -53,6 +54,9 @@ const envSchema = Joi.object<Env>({
   // How often the Nudger checks. At most its 15-minute meeting lead, so no
   // meeting starts between two checks unalerted.
   NUDGER_INTERVAL_MINUTES: Joi.number().integer().min(1).max(15).default(5),
+  // Where the Nudger records what it's alerted on, so a restart doesn't
+  // alert again.
+  NUDGER_STATE_FILE: Joi.string().default('data/nudger.json'),
 }).unknown(true);
 
 export function validateEnv(raw: Record<string, unknown>): Env {

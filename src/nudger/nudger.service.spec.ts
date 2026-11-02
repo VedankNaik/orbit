@@ -1,10 +1,9 @@
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
-import { ScheduleModule } from '@nestjs/schedule';
 import { Telegraf, Telegram } from 'telegraf';
 import {
   calendarEvent,
@@ -17,7 +16,8 @@ import {
   stubTasksApis,
   type GoogleTask,
 } from '../../test/fakes/tasks.js';
-import { NudgerModule } from './nudger.module.js';
+import { TasksModule } from '../tasks/tasks.module.js';
+import { TelegramModule } from '../telegram/telegram.module.js';
 import { NudgerService } from './nudger.service.js';
 
 // 10:00 IST on Monday 2 November 2026.
@@ -31,6 +31,7 @@ describe('NudgerService', () => {
   let callApi: ReturnType<typeof vi.spyOn>;
   let todoDir: string;
   let todoFile: string;
+  let stateFile: string;
 
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
@@ -44,7 +45,20 @@ describe('NudgerService', () => {
     todoDir = await mkdtemp(join(tmpdir(), 'orbit-todo-'));
     todoFile = join(todoDir, 'todo.md');
     await writeFile(todoFile, '');
+    stateFile = join(todoDir, 'state', 'nudger.json');
+    await start();
+  });
 
+  afterEach(async () => {
+    await app?.close();
+    await rm(todoDir, { recursive: true, force: true });
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  /** Starts the app, as Orbit does on boot or after a restart. */
+  async function start() {
     const moduleRef = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({
@@ -59,26 +73,25 @@ describe('NudgerService', () => {
               GOOGLE_REFRESH_TOKEN: 'refresh-token',
               TZ: 'Asia/Kolkata',
               TODO_FILE: todoFile,
-              NUDGER_INTERVAL_MINUTES: 5,
+              NUDGER_STATE_FILE: stateFile,
             }),
           ],
         }),
-        ScheduleModule.forRoot(),
-        NudgerModule,
+        TelegramModule,
+        TasksModule,
       ],
+      providers: [NudgerService],
     }).compile();
     app = moduleRef.createNestApplication({ logger: false });
     await app.init();
     nudger = app.get(NudgerService);
-  });
+  }
 
-  afterEach(async () => {
-    await app?.close();
-    await rm(todoDir, { recursive: true, force: true });
-    vi.useRealTimers();
-    vi.unstubAllGlobals();
-    vi.restoreAllMocks();
-  });
+  /** Restarts the app, which forgets everything held in memory. */
+  async function restart() {
+    await app.close();
+    await start();
+  }
 
   /** Stubs Google Calendar holding `events` and Google Tasks holding `tasks`. */
   function stubGoogle({
@@ -301,6 +314,54 @@ describe('NudgerService', () => {
       'Overdue task: Call Asha (due 1 Nov)',
       'Overdue task: Pay rent (due 1 Nov)',
     ]);
+  });
+
+  describe('across restarts', () => {
+    it('does not alert again on what it already alerted on', async () => {
+      stubGoogle({
+        events: [calendarEvent('e1', 'Standup', minutesFromNow(14))],
+        tasks: [googleTask(1, 'Pay rent', { due: '2026-11-01T00:00:00.000Z' })],
+      });
+      await nudger.check();
+      await restart();
+
+      await nudger.check();
+
+      expect(sentTexts()).toEqual([
+        'Meeting in 14 min: Standup at 10:14',
+        'Overdue task: Pay rent (due 1 Nov)',
+      ]);
+    });
+
+    it('alerts again on an overdue task after midnight', async () => {
+      stubGoogle({
+        tasks: [googleTask(1, 'Pay rent', { due: '2026-11-01T00:00:00.000Z' })],
+      });
+      await nudger.check();
+      await restart();
+      // 00:01 IST the next day.
+      vi.setSystemTime(new Date('2026-11-02T18:31:00Z'));
+
+      await nudger.check();
+
+      expect(sentTexts()).toEqual([
+        'Overdue task: Pay rent (due 1 Nov)',
+        'Overdue task: Pay rent (due 1 Nov)',
+      ]);
+    });
+
+    it('starts afresh when its record is unreadable', async () => {
+      stubGoogle({
+        tasks: [googleTask(1, 'Pay rent', { due: '2026-11-01T00:00:00.000Z' })],
+      });
+      await mkdir(dirname(stateFile), { recursive: true });
+      await writeFile(stateFile, 'not json');
+      await restart();
+
+      await nudger.check();
+
+      expect(sentTexts()).toEqual(['Overdue task: Pay rent (due 1 Nov)']);
+    });
   });
 
   it('still alerts from the other sources when the todo file is missing', async () => {

@@ -4,6 +4,7 @@ import request from 'supertest';
 import { Telegraf } from 'telegraf';
 import { App } from 'supertest/types.js';
 import { AppModule } from './../src/app.module.js';
+import { NudgerService } from './../src/nudger/nudger.service.js';
 
 describe('GET /health (e2e)', () => {
   let app: INestApplication<App>;
@@ -12,6 +13,8 @@ describe('GET /health (e2e)', () => {
     // Keep the Telegram bot off the network.
     vi.spyOn(Telegraf.prototype, 'launch').mockResolvedValue();
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
+    // And the Nudger's startup check, which would send real alerts.
+    vi.spyOn(NudgerService.prototype, 'check').mockResolvedValue();
 
     const moduleFixture = await Test.createTestingModule({
       imports: [AppModule],
