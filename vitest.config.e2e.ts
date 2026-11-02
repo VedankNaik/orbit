@@ -11,7 +11,6 @@ export default defineConfig({
       CHROMA_URL: 'http://localhost:8000',
       TELEGRAM_BOT_TOKEN: '123456:test-token',
       TELEGRAM_CHAT_ID: '42',
-      ANTHROPIC_API_KEY: 'test-anthropic-key',
       TZ: 'Asia/Kolkata',
       OPENWEATHER_API_KEY: 'test-weather-key',
       WEATHER_CITY: 'Pune',

@@ -1,12 +1,12 @@
 import { Module, OnModuleInit } from '@nestjs/common';
-import { AnthropicModule } from '../anthropic/anthropic.module.js';
+import { LlmModule } from '../llm/llm.module.js';
 import { TelegramModule } from '../telegram/telegram.module.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 import { APPROVE, DISCARD, EmailService } from './email.service.js';
 import { GmailService } from './gmail.service.js';
 
 @Module({
-  imports: [AnthropicModule, TelegramModule],
+  imports: [LlmModule, TelegramModule],
   providers: [GmailService, EmailService],
 })
 export class EmailModule implements OnModuleInit {

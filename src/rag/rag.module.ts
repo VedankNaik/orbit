@@ -1,8 +1,8 @@
 import { Module, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { ChromaClient } from 'chromadb';
-import { AnthropicModule } from '../anthropic/anthropic.module.js';
 import type { Env } from '../config/env.validation.js';
+import { LlmModule } from '../llm/llm.module.js';
 import { TelegramModule } from '../telegram/telegram.module.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 import {
@@ -16,7 +16,7 @@ import { VoyageService } from './voyage.service.js';
 import { WhisperService } from './whisper.service.js';
 
 @Module({
-  imports: [AnthropicModule, TelegramModule],
+  imports: [LlmModule, TelegramModule],
   controllers: [RagController],
   providers: [
     {

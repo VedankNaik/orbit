@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { ChromaClient } from 'chromadb';
-import { claudeMessage } from '../../test/fakes/claude.js';
 import { FakeChroma } from '../../test/fakes/fake-chroma.js';
+import { chatReply } from '../../test/fakes/groq.js';
 import { json } from '../../test/fakes/http.js';
 import { RagModule } from './rag.module.js';
 import { RagService } from './rag.service.js';
@@ -17,27 +17,26 @@ function vectorFor(text: string): number[] {
 
 type Route = (init?: RequestInit) => Response;
 
-/** A Claude Messages API reply whose text is the given RAG answer as JSON. */
-function claudeAnswer(
+/** A chat completion whose content is the given RAG answer as JSON. */
+function modelAnswer(
   answer: { answer: string; sources: string[] },
-  stopReason = 'end_turn',
+  finishReason = 'stop',
 ): Response {
-  return json(claudeMessage(JSON.stringify(answer), stopReason));
+  return chatReply(JSON.stringify(answer), finishReason);
 }
 
 /**
  * Stubs Voyage's embeddings endpoint, embedding each input as `vectors` maps
- * it or else with vectorFor, and Claude with `claude`. Call before
- * createRag(): the Anthropic client captures fetch when constructed.
+ * it or else with vectorFor, and the model with `llm`.
  */
 function stubApis({
-  claude,
+  llm,
   vectors = {},
-}: { claude?: Route; vectors?: Record<string, number[]> } = {}) {
+}: { llm?: Route; vectors?: Record<string, number[]> } = {}) {
   const fetchMock = vi.fn((input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
-    if (url.host === 'api.anthropic.com' && claude) {
-      return Promise.resolve(claude(init));
+    if (url.host === 'api.groq.com' && llm) {
+      return Promise.resolve(llm(init));
     }
     if (url.host !== 'api.voyageai.com') {
       throw new Error(`Unexpected request to ${url.host}`);
@@ -99,7 +98,7 @@ describe('RagService', () => {
               CHROMA_URL: 'http://localhost:8000',
               NOTES_DIR: notesDir,
               VOYAGE_API_KEY: 'voyage-key',
-              ANTHROPIC_API_KEY: 'anthropic-key',
+              GROQ_API_KEY: 'groq-key',
               TELEGRAM_BOT_TOKEN: '123456:test-token',
               TELEGRAM_CHAT_ID: '42',
             }),
@@ -275,8 +274,8 @@ describe('RagService', () => {
     it('answers from the notes and cites the ones it drew from', async () => {
       await writeNote('ideas.md', '# Ideas\nBuild Orbit.');
       const fetchMock = stubApis({
-        claude: () =>
-          claudeAnswer({
+        llm: () =>
+          modelAnswer({
             answer: 'You are building Orbit.',
             sources: ['ideas.md'],
           }),
@@ -294,15 +293,14 @@ describe('RagService', () => {
         model: 'voyage-4',
         input_type: 'query',
       });
-      const [claude] = requestsTo(fetchMock, 'api.anthropic.com');
-      expect(claude.model).toBe('claude-haiku-5-5');
-      const prompt = JSON.stringify(claude.messages);
+      const [request] = requestsTo(fetchMock, 'api.groq.com');
+      const prompt = JSON.stringify(request.messages);
       expect(prompt).toContain('What am I building?');
       expect(prompt).toContain('Build Orbit.');
       expect(prompt).toContain('ideas.md');
     });
 
-    it('gives Claude only the 5 chunks nearest the question', async () => {
+    it('gives the model only the 5 chunks nearest the question', async () => {
       // Thought i lies further from the question as i grows.
       const vectors: Record<string, number[]> = { 'Any thoughts?': [1, 0] };
       for (let i = 0; i < 7; i++) {
@@ -311,15 +309,15 @@ describe('RagService', () => {
       }
       const fetchMock = stubApis({
         vectors,
-        claude: () => claudeAnswer({ answer: 'Some.', sources: ['note-0.md'] }),
+        llm: () => modelAnswer({ answer: 'Some.', sources: ['note-0.md'] }),
       });
       const rag = await createRag();
       await rag.ingest();
 
       await rag.query('Any thoughts?');
 
-      const [claude] = requestsTo(fetchMock, 'api.anthropic.com');
-      const prompt = JSON.stringify(claude.messages);
+      const [request] = requestsTo(fetchMock, 'api.groq.com');
+      const prompt = JSON.stringify(request.messages);
       for (const i of [0, 1, 2, 3, 4]) {
         expect(prompt).toContain(`Thought ${i}.`);
       }
@@ -327,9 +325,9 @@ describe('RagService', () => {
       expect(prompt).not.toContain('Thought 6.');
     });
 
-    it('says it has no notes on that when nothing has been ingested, without asking Claude', async () => {
+    it('says it has no notes on that when nothing has been ingested, without asking the model', async () => {
       const fetchMock = stubApis({
-        claude: () => claudeAnswer({ answer: 'Made up.', sources: [] }),
+        llm: () => modelAnswer({ answer: 'Made up.', sources: [] }),
       });
       const rag = await createRag();
 
@@ -337,10 +335,10 @@ describe('RagService', () => {
         answer: "I don't have notes on that.",
         sources: [],
       });
-      expect(requestsTo(fetchMock, 'api.anthropic.com')).toEqual([]);
+      expect(requestsTo(fetchMock, 'api.groq.com')).toEqual([]);
     });
 
-    it('gives Claude only chunks close enough to the question', async () => {
+    it('gives the model only chunks close enough to the question', async () => {
       await writeNote('ideas.md', 'Build Orbit.');
       await writeNote('recipes.md', 'Add salt.');
       const fetchMock = stubApis({
@@ -350,24 +348,24 @@ describe('RagService', () => {
           'Build Orbit.': [1, 0],
           'Add salt.': [0, 1],
         },
-        claude: () => claudeAnswer({ answer: 'Orbit.', sources: ['ideas.md'] }),
+        llm: () => modelAnswer({ answer: 'Orbit.', sources: ['ideas.md'] }),
       });
       const rag = await createRag();
       await rag.ingest();
 
       await rag.query('What am I building?');
 
-      const [claude] = requestsTo(fetchMock, 'api.anthropic.com');
-      const prompt = JSON.stringify(claude.messages);
+      const [request] = requestsTo(fetchMock, 'api.groq.com');
+      const prompt = JSON.stringify(request.messages);
       expect(prompt).toContain('Build Orbit.');
       expect(prompt).not.toContain('Add salt.');
     });
 
-    it('says it has no notes on that when no chunk is close, without asking Claude', async () => {
+    it('says it has no notes on that when no chunk is close, without asking the model', async () => {
       await writeNote('recipes.md', 'Add salt.');
       const fetchMock = stubApis({
         vectors: { 'What am I building?': [1, 0], 'Add salt.': [0, 1] },
-        claude: () => claudeAnswer({ answer: 'Made up.', sources: [] }),
+        llm: () => modelAnswer({ answer: 'Made up.', sources: [] }),
       });
       const rag = await createRag();
       await rag.ingest();
@@ -376,14 +374,14 @@ describe('RagService', () => {
         answer: "I don't have notes on that.",
         sources: [],
       });
-      expect(requestsTo(fetchMock, 'api.anthropic.com')).toEqual([]);
+      expect(requestsTo(fetchMock, 'api.groq.com')).toEqual([]);
     });
 
-    it('says it has no notes on that when Claude finds no note answers it', async () => {
+    it('says it has no notes on that when the model finds no note answers it', async () => {
       await writeNote('ideas.md', '# Ideas\nBuild Orbit.');
       stubApis({
-        claude: () =>
-          claudeAnswer({ answer: 'The notes do not say.', sources: [] }),
+        llm: () =>
+          modelAnswer({ answer: 'The notes do not say.', sources: [] }),
       });
       const rag = await createRag();
       await rag.ingest();
@@ -398,8 +396,8 @@ describe('RagService', () => {
       await writeNote('ideas.md', '# Ideas\nBuild Orbit.\n\n## Later\nVoice.');
       await writeNote('work/standup.md', 'Shipped the Briefing.');
       stubApis({
-        claude: () =>
-          claudeAnswer({
+        llm: () =>
+          modelAnswer({
             answer: 'Orbit, then voice; the Briefing shipped.',
             sources: ['ideas.md', 'secret.md', 'ideas.md', 'work/standup.md'],
           }),
@@ -413,11 +411,10 @@ describe('RagService', () => {
       });
     });
 
-    it('says it has no notes on that when Claude cites only notes it was not given', async () => {
+    it('says it has no notes on that when the model cites only notes it was not given', async () => {
       await writeNote('ideas.md', '# Ideas\nBuild Orbit.');
       stubApis({
-        claude: () =>
-          claudeAnswer({ answer: 'Made up.', sources: ['secret.md'] }),
+        llm: () => modelAnswer({ answer: 'Made up.', sources: ['secret.md'] }),
       });
       const rag = await createRag();
       await rag.ingest();
@@ -431,17 +428,14 @@ describe('RagService', () => {
     it('fails rather than return a cut-off answer', async () => {
       await writeNote('ideas.md', '# Ideas\nBuild Orbit.');
       stubApis({
-        claude: () =>
-          claudeAnswer(
-            { answer: 'You are', sources: ['ideas.md'] },
-            'max_tokens',
-          ),
+        llm: () =>
+          modelAnswer({ answer: 'You are', sources: ['ideas.md'] }, 'length'),
       });
       const rag = await createRag();
       await rag.ingest();
 
       await expect(rag.query('What am I building?')).rejects.toThrow(
-        /stop_reason: max_tokens/,
+        /finish_reason: length/,
       );
     });
   });

@@ -7,8 +7,8 @@ import { Logger, type INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { ChromaClient } from 'chromadb';
 import { Telegraf, Telegram } from 'telegraf';
-import { claudeMessage } from '../../test/fakes/claude.js';
 import { FakeChroma } from '../../test/fakes/fake-chroma.js';
+import { chatReply } from '../../test/fakes/groq.js';
 import { json } from '../../test/fakes/http.js';
 import {
   callsTo as telegramCalls,
@@ -23,25 +23,23 @@ const voiceAudio = 'ogg-audio-bytes';
 const transcript = 'What am I building?';
 
 /**
- * Stubs global fetch so Voyage embeds every input, Claude answers, Telegram
- * serves voice notes and Whisper transcribes them.
+ * Stubs global fetch so Voyage embeds every input, the model answers,
+ * Telegram serves voice notes and Whisper transcribes them.
  */
 function stubApis() {
   vi.stubGlobal(
     'fetch',
     vi.fn((input: string | URL, init?: RequestInit) => {
-      const { host } = new URL(input);
+      const { host, pathname } = new URL(input);
       if (host === 'api.telegram.org') {
         return Promise.resolve(new Response(voiceAudio));
       }
-      if (host === 'api.groq.com') {
+      if (pathname.endsWith('/audio/transcriptions')) {
         return Promise.resolve(json({ text: transcript }));
       }
-      if (host === 'api.anthropic.com') {
+      if (pathname.endsWith('/chat/completions')) {
         return Promise.resolve(
-          json(
-            claudeMessage(JSON.stringify({ answer, sources: ['ideas.md'] })),
-          ),
+          chatReply(JSON.stringify({ answer, sources: ['ideas.md'] })),
         );
       }
       const { input: texts } = JSON.parse(init?.body as string) as {
@@ -75,7 +73,6 @@ describe('RagModule', () => {
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
     notesDir = await mkdtemp(join(tmpdir(), 'orbit-notes-'));
     await writeFile(join(notesDir, 'ideas.md'), '# Ideas\nBuild Orbit.');
-    // The Anthropic client captures fetch when constructed, so stub first.
     stubApis();
 
     const moduleRef = await Test.createTestingModule({
@@ -88,7 +85,6 @@ describe('RagModule', () => {
               CHROMA_URL: 'http://localhost:8000',
               NOTES_DIR: notesDir,
               VOYAGE_API_KEY: 'voyage-key',
-              ANTHROPIC_API_KEY: 'anthropic-key',
               GROQ_API_KEY: 'groq-key',
               TELEGRAM_BOT_TOKEN: '123456:test-token',
               TELEGRAM_CHAT_ID: '42',

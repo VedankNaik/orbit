@@ -5,7 +5,6 @@ const validEnv = {
   CHROMA_URL: 'http://chroma:8000',
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
-  ANTHROPIC_API_KEY: 'anthropic-key',
   TZ: 'Asia/Kolkata',
   OPENWEATHER_API_KEY: 'weather-key',
   WEATHER_CITY: 'Pune',

@@ -1,11 +1,10 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import Anthropic from '@anthropic-ai/sdk';
-import { finishedOutput } from '../anthropic/finished-output.js';
 import type { Env } from '../config/env.validation.js';
 import { calendarEvents, clockTime, eventTitle } from '../google/calendar.js';
 import { getJson } from '../http/get-json.js';
 import { withTimeout } from '../http/with-timeout.js';
+import { LlmService } from '../llm/llm.service.js';
 import { TelegramService } from '../telegram/telegram.service.js';
 import { todayIn } from '../time/today.js';
 
@@ -31,9 +30,7 @@ const NEWS_COUNT = 5;
 const NEWS_WINDOW_MS = 2 * 24 * 60 * 60 * 1000;
 const FETCH_TIMEOUT_MS = 10_000;
 
-// Haiku keeps the daily summary cheap.
-const BRIEFING_MODEL = 'claude-haiku-5-5';
-// Covers Haiku's thinking plus a few hundred words of Briefing.
+// Covers the model's reasoning plus a few hundred words of Briefing.
 const BRIEFING_MAX_TOKENS = 4096;
 const BRIEFING_PROMPT = `You write the user's morning Briefing, read on a phone in Telegram.
 
@@ -48,7 +45,7 @@ export class BriefingService {
   constructor(
     private readonly telegram: TelegramService,
     private readonly config: ConfigService<Env, true>,
-    private readonly anthropic: Anthropic,
+    private readonly llm: LlmService,
   ) {}
 
   /** Builds today's Briefing, sends it to Telegram and returns its text. */
@@ -80,30 +77,27 @@ export class BriefingService {
     return this.withFallback('Calendar', (signal) => this.loadCalendar(signal));
   }
 
-  /** Has Claude turn the raw section data into the Briefing's text. */
-  private async summarise(data: BriefingData): Promise<string> {
-    const response = await this.anthropic.messages.create({
-      model: BRIEFING_MODEL,
-      max_tokens: BRIEFING_MAX_TOKENS,
-      // A short rewrite of given data: little reasoning needed.
-      output_config: { effort: 'low' },
-      system: BRIEFING_PROMPT,
-      messages: [
-        {
-          role: 'user',
-          content:
-            `<weather>\n${data.weather}\n</weather>\n` +
-            `<news>\n${data.news}\n</news>\n` +
-            `<calendar>\n${data.calendar}\n</calendar>`,
-        },
-      ],
-    });
-
-    const text = response.content
-      .flatMap((block) => (block.type === 'text' ? [block.text] : []))
-      .join('')
-      .trim();
-    return finishedOutput(response, text, 'Briefing');
+  /** Has the model turn the raw section data into the Briefing's text. */
+  private summarise(data: BriefingData): Promise<string> {
+    return this.llm.text(
+      {
+        system: BRIEFING_PROMPT,
+        user:
+          `<weather>
+${data.weather}
+</weather>
+` +
+          `<news>
+${data.news}
+</news>
+` +
+          `<calendar>
+${data.calendar}
+</calendar>`,
+        maxTokens: BRIEFING_MAX_TOKENS,
+      },
+      'Briefing',
+    );
   }
 
   /**

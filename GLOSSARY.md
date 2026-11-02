@@ -15,7 +15,7 @@ _Avoid_: task (that's a Google Tasks item)
 
 ## RAG Query
 
-A natural-language question answered by retrieving relevant Chunks from the Chroma vector DB and passing them with the question to Claude. Asked with `/ask <question>` or a Voice Note.
+A natural-language question answered by retrieving relevant Chunks from the Chroma vector DB and passing them with the question to the language model. Asked with `/ask <question>` or a Voice Note.
 
 ## Voice Note
 
@@ -41,7 +41,7 @@ Sorting the user's 10 most recent unread inbox emails into urgent (a person need
 
 ## Email Draft
 
-A Claude-generated reply to an incoming Gmail message, surfaced in Telegram and pending until the user taps Approve, which saves it to Gmail Drafts, or Discard. Orbit never sends it; the user sends it from Gmail.
+A model-generated reply to an incoming Gmail message, surfaced in Telegram and pending until the user taps Approve, which saves it to Gmail Drafts, or Discard. Orbit never sends it; the user sends it from Gmail.
 
 ## Task
 

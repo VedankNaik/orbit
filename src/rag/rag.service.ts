@@ -32,7 +32,7 @@ const EMBED_BATCH_CHARS = 200_000;
 // Chunks retrieved per RAG Query.
 const TOP_K = 5;
 // Cosine distance past which a Chunk can't be about the question. Loose on
-// purpose (similarity under 0.2 is noise for Voyage): Claude also skips
+// purpose (similarity under 0.2 is noise for Voyage): the model also skips
 // Chunks that don't answer it.
 const MAX_DISTANCE = 0.8;
 

@@ -3,9 +3,8 @@ import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import {
   base64url,
-  CATEGORISE_MODEL,
   category,
-  claudeRequests,
+  llmRequests,
   draft,
   gmailMessage,
   refusal,
@@ -18,7 +17,7 @@ import { EmailService } from './email.service.js';
 const testEnv = {
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
-  ANTHROPIC_API_KEY: 'anthropic-key',
+  GROQ_API_KEY: 'groq-key',
   GOOGLE_CLIENT_ID: 'client-id',
   GOOGLE_CLIENT_SECRET: 'client-secret',
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
@@ -59,10 +58,8 @@ describe('EmailService.triage()', () => {
           body: 'The API is returning 500s. Can you look?',
         }),
       ],
-      claude: ({ model }) =>
-        model === CATEGORISE_MODEL
-          ? category('urgent')
-          : draft('On it, looking now.'),
+      llm: ({ categorising }) =>
+        categorising ? category('urgent') : draft('On it, looking now.'),
     });
     const email = await createEmail();
 
@@ -85,7 +82,7 @@ describe('EmailService.triage()', () => {
   it('reads the 10 most recent unread inbox emails with an OAuth token', async () => {
     const fetchMock = stubEmailApis({
       messages: [],
-      claude: () => category('ignore'),
+      llm: () => category('ignore'),
     });
     const email = await createEmail();
 
@@ -111,15 +108,14 @@ describe('EmailService.triage()', () => {
   });
 
   it('drafts replies to urgent and FYI emails but not ignored ones', async () => {
-    const fetchMock = stubEmailApis({
+    stubEmailApis({
       messages: [
         gmailMessage({ id: 'urgent-1', body: 'Contract needs signing today' }),
         gmailMessage({ id: 'fyi-1', body: 'Notes from Tuesday attached' }),
         gmailMessage({ id: 'ignore-1', body: '50% off everything' }),
       ],
-      claude: ({ model, messages }) => {
-        const prompt = messages[0].content;
-        if (model !== CATEGORISE_MODEL) {
+      llm: ({ categorising, prompt }) => {
+        if (!categorising) {
           return draft(`Reply to ${prompt.match(/Subject ([\w-]+)/)![1]}`);
         }
         if (prompt.includes('signing')) return category('urgent');
@@ -140,16 +136,9 @@ describe('EmailService.triage()', () => {
       'urgent-1': 'Reply to urgent-1',
       'fyi-1': 'Reply to fyi-1',
     });
-    const draftRequests = claudeRequests(fetchMock).filter(
-      ({ model }) => model !== CATEGORISE_MODEL,
-    );
-    expect(draftRequests.map((r) => r.model)).toEqual([
-      'claude-opus-5-5',
-      'claude-opus-5-5',
-    ]);
   });
 
-  it('gives Claude the sender, subject and body of each email', async () => {
+  it('gives the model the sender, subject and body of each email', async () => {
     const prompts: string[] = [];
     stubEmailApis({
       messages: [
@@ -160,11 +149,9 @@ describe('EmailService.triage()', () => {
           body: 'Free for lunch on Friday?',
         }),
       ],
-      claude: ({ model, messages }) => {
-        prompts.push(messages[0].content);
-        return model === CATEGORISE_MODEL
-          ? category('fyi')
-          : draft('Friday works.');
+      llm: ({ categorising, prompt }) => {
+        prompts.push(prompt);
+        return categorising ? category('fyi') : draft('Friday works.');
       },
     });
     const email = await createEmail();
@@ -179,10 +166,33 @@ describe('EmailService.triage()', () => {
     }
   });
 
+  it("gives the model only the start of a long email's body", async () => {
+    const prompts: string[] = [];
+    stubEmailApis({
+      messages: [
+        gmailMessage({
+          id: 'long',
+          body: `Hi there. ${'Lorem ipsum. '.repeat(2_000)}The end.`,
+        }),
+      ],
+      llm: ({ prompt }) => {
+        prompts.push(prompt);
+        return category('ignore');
+      },
+    });
+    const email = await createEmail();
+
+    await email.triage();
+
+    expect(prompts[0]).toContain('Hi there.');
+    expect(prompts[0]).not.toContain('The end.');
+    expect(prompts[0].length).toBeLessThan(10_000);
+  });
+
   it('returns empty categories and drafts when nothing is unread', async () => {
     const fetchMock = stubEmailApis({
       messages: [],
-      claude: () => category('ignore'),
+      llm: () => category('ignore'),
     });
     const email = await createEmail();
 
@@ -191,7 +201,7 @@ describe('EmailService.triage()', () => {
       categories: {},
       drafts: {},
     });
-    expect(claudeRequests(fetchMock)).toEqual([]);
+    expect(llmRequests(fetchMock)).toEqual([]);
   });
 
   it('reads the plain-text part of a multipart email', async () => {
@@ -219,7 +229,7 @@ describe('EmailService.triage()', () => {
         },
       ],
     };
-    stubEmailApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], llm: () => category('ignore') });
     const email = await createEmail();
 
     const { emails } = await email.triage();
@@ -235,7 +245,7 @@ describe('EmailService.triage()', () => {
       headers: message.payload.headers,
       body: { size: 30, data: base64url('<p>Your order has shipped</p>') },
     };
-    stubEmailApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], llm: () => category('ignore') });
     const email = await createEmail();
 
     const { emails } = await email.triage();
@@ -243,17 +253,15 @@ describe('EmailService.triage()', () => {
     expect(emails[0].body).toBe('Your order has shipped');
   });
 
-  it('files an email Claude will not categorise as ignore and carries on', async () => {
+  it('files an email the model will not categorise as ignore and carries on', async () => {
     stubEmailApis({
       messages: [
-        gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
+        gmailMessage({ id: 'odd', body: 'Something the model refuses' }),
         gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
       ],
-      claude: ({ model, messages }) => {
-        if (model !== CATEGORISE_MODEL) return draft('Looking now.');
-        return messages[0].content.includes('refuses')
-          ? refusal()
-          : category('urgent');
+      llm: ({ categorising, prompt }) => {
+        if (!categorising) return draft('Looking now.');
+        return prompt.includes('refuses') ? refusal() : category('urgent');
       },
     });
     const email = await createEmail();
@@ -264,17 +272,15 @@ describe('EmailService.triage()', () => {
     expect(state.drafts).toEqual({ m2: 'Looking now.' });
   });
 
-  it('leaves out a draft Claude will not write and keeps the others', async () => {
+  it('leaves out a draft the model will not write and keeps the others', async () => {
     stubEmailApis({
       messages: [
-        gmailMessage({ id: 'odd', body: 'Something Claude refuses' }),
+        gmailMessage({ id: 'odd', body: 'Something the model refuses' }),
         gmailMessage({ id: 'm2', body: 'Can you review my PR?' }),
       ],
-      claude: ({ model, messages }) => {
-        if (model === CATEGORISE_MODEL) return category('urgent');
-        return messages[0].content.includes('refuses')
-          ? refusal()
-          : draft('Looking now.');
+      llm: ({ categorising, prompt }) => {
+        if (categorising) return category('urgent');
+        return prompt.includes('refuses') ? refusal() : draft('Looking now.');
       },
     });
     const email = await createEmail();
@@ -285,32 +291,25 @@ describe('EmailService.triage()', () => {
     expect(state.drafts).toEqual({ m2: 'Looking now.' });
   });
 
-  it('fails when the Claude API rejects the request', async () => {
+  it('fails when the model API rejects the request', async () => {
     stubEmailApis({
       messages: [gmailMessage({ id: 'm1' })],
-      claude: () =>
-        json(
-          {
-            type: 'error',
-            error: { type: 'invalid_request_error', message: 'bad request' },
-          },
-          400,
-        ),
+      llm: () => json({ error: { message: 'bad request' } }, 400),
     });
     const email = await createEmail();
 
-    await expect(email.triage()).rejects.toThrow('bad request');
+    await expect(email.triage()).rejects.toThrow('400');
   });
 
   it('gives each Gmail request its own 10 second limit', async () => {
     vi.useFakeTimers();
     const message = gmailMessage({ id: 'm1' });
-    stubEmailApis({ messages: [message], claude: () => category('ignore') });
+    stubEmailApis({ messages: [message], llm: () => category('ignore') });
     // Each Google request takes 6s: 18s in all, but none over the limit.
     const fetchMock = vi.mocked(fetch);
     const respond = fetchMock.getMockImplementation()!;
     fetchMock.mockImplementation((input, init) => {
-      if (new URL(input as string | URL).host === 'api.anthropic.com') {
+      if (new URL(input as string | URL).host === 'api.groq.com') {
         return respond(input, init);
       }
       return new Promise((resolve, reject) => {

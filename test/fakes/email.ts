@@ -1,4 +1,4 @@
-import { claudeMessage } from './claude.js';
+import { chatReply, userPrompt, type ChatRequest } from './groq.js';
 import { json } from './http.js';
 
 export interface MessagePart {
@@ -47,26 +47,26 @@ export function gmailMessage({
   };
 }
 
-/** A Claude request body, as the Anthropic SDK sent it. */
-export interface ClaudeRequest {
-  model: string;
-  system: string;
-  messages: { role: string; content: string }[];
+/** A request to the model, as Triage tests tell them apart. */
+export interface LlmRequest {
+  /** True when sorting an email, false when drafting a reply to it. */
+  categorising: boolean;
+  /** The email, as the model was given it. */
+  prompt: string;
 }
 
 /**
  * Stubs Google OAuth, Gmail with `messages` as the unread inbox (newest
- * first) and `createDraft` answering draft creation, and Claude with
- * `claude`. Call before building the Nest module: the Anthropic client
- * captures fetch when constructed.
+ * first) and `createDraft` answering draft creation, and the model with
+ * `llm`.
  */
 export function stubEmailApis({
   messages,
-  claude,
+  llm,
   createDraft = () => json({ id: 'draft-1', message: { id: 'sent-1' } }),
 }: {
   messages: GmailMessage[];
-  claude: (request: ClaudeRequest) => Response;
+  llm: (request: LlmRequest) => Response;
   createDraft?: () => Response;
 }) {
   const fetchMock = vi.fn((input: string | URL, init?: RequestInit) => {
@@ -95,10 +95,8 @@ export function stubEmailApis({
           message ? json(message) : json({ error: 'not found' }, 404),
         );
       }
-      case 'api.anthropic.com':
-        return Promise.resolve(
-          claude(JSON.parse(init?.body as string) as ClaudeRequest),
-        );
+      case 'api.groq.com':
+        return Promise.resolve(llm(llmRequest(init)));
       default:
         throw new Error(`Unexpected request to ${url.host}`);
     }
@@ -107,28 +105,34 @@ export function stubEmailApis({
   return fetchMock;
 }
 
-export const CATEGORISE_MODEL = 'claude-haiku-5-5';
+function llmRequest(init?: RequestInit): LlmRequest {
+  const request = JSON.parse(init?.body as string) as ChatRequest;
+  return {
+    categorising: request.response_format !== undefined,
+    prompt: userPrompt(request),
+  };
+}
 
-/** Requests the Anthropic SDK made, as parsed JSON bodies. */
-export function claudeRequests(
+/** Requests made to the model, as Triage tests tell them apart. */
+export function llmRequests(
   fetchMock: ReturnType<typeof stubEmailApis>,
-): ClaudeRequest[] {
+): LlmRequest[] {
   return fetchMock.mock.calls
-    .filter(([input]) => new URL(input).host === 'api.anthropic.com')
-    .map(([, init]) => JSON.parse(init?.body as string) as ClaudeRequest);
+    .filter(([input]) => new URL(input).host === 'api.groq.com')
+    .map(([, init]) => llmRequest(init));
 }
 
-/** Claude's categorisation reply. */
+/** The model's categorisation reply. */
 export function category(value: string): Response {
-  return json(claudeMessage(JSON.stringify({ category: value })));
+  return chatReply(JSON.stringify({ category: value }));
 }
 
-/** Claude declining to answer. */
+/** The model declining to answer. */
 export function refusal(): Response {
-  return json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' });
+  return chatReply('', 'content_filter');
 }
 
-/** Claude's draft reply. */
+/** The model's draft reply. */
 export function draft(text: string): Response {
-  return json(claudeMessage(text));
+  return chatReply(text);
 }

@@ -3,7 +3,7 @@ import { ConfigModule } from '@nestjs/config';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { Telegraf, Telegram } from 'telegraf';
-import { claudeMessage } from '../../test/fakes/claude.js';
+import { chatCompletion } from '../../test/fakes/groq.js';
 import { json } from '../../test/fakes/http.js';
 import { commandUpdate, fakeBotInfo } from '../../test/fakes/telegram.js';
 import { BriefingModule } from './briefing.module.js';
@@ -11,7 +11,7 @@ import { BriefingModule } from './briefing.module.js';
 const testEnv = {
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
-  ANTHROPIC_API_KEY: 'anthropic-key',
+  GROQ_API_KEY: 'groq-key',
   TZ: 'Asia/Kolkata',
   OPENWEATHER_API_KEY: 'weather-key',
   WEATHER_CITY: 'Pune',
@@ -23,7 +23,7 @@ const testEnv = {
 
 const summary = 'Weather\nSunny.\n\nNews\nQuiet day.\n\nCalendar\nFree.';
 
-/** Stubs global fetch so every Briefing source and Claude answer. */
+/** Stubs global fetch so every Briefing source and the model answer. */
 function stubApis() {
   const responses: Record<string, unknown> = {
     'api.openweathermap.org': {
@@ -34,7 +34,7 @@ function stubApis() {
     'newsapi.org': { articles: [] },
     'oauth2.googleapis.com': { access_token: 'access-token' },
     'www.googleapis.com': { items: [] },
-    'api.anthropic.com': claudeMessage(summary),
+    'api.groq.com': chatCompletion(summary),
   };
   vi.stubGlobal(
     'fetch',
@@ -54,7 +54,6 @@ describe('BriefingModule', () => {
       .mockResolvedValue({} as never);
     vi.spyOn(Telegraf.prototype, 'launch').mockResolvedValue();
     vi.spyOn(Telegraf.prototype, 'stop').mockReturnValue();
-    // The Anthropic client captures fetch when constructed, so stub first.
     stubApis();
 
     const moduleRef = await Test.createTestingModule({

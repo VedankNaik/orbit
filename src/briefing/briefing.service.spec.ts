@@ -2,7 +2,7 @@ import { Logger } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { Telegram } from 'telegraf';
-import { claudeMessage } from '../../test/fakes/claude.js';
+import { chatCompletion, chatRequests } from '../../test/fakes/groq.js';
 import { json } from '../../test/fakes/http.js';
 import { BriefingModule } from './briefing.module.js';
 import { BriefingService } from './briefing.service.js';
@@ -10,7 +10,7 @@ import { BriefingService } from './briefing.service.js';
 const testEnv = {
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
-  ANTHROPIC_API_KEY: 'anthropic-key',
+  GROQ_API_KEY: 'groq-key',
   TZ: 'Asia/Kolkata',
   OPENWEATHER_API_KEY: 'weather-key',
   WEATHER_CITY: 'Pune',
@@ -98,9 +98,8 @@ describe('BriefingService.run()', () => {
   });
 
   /**
-   * Stubs every API run() calls, with Claude returning the summary; `overrides`
-   * replaces individual hosts. Call before createBriefing(): the Anthropic
-   * client captures fetch when constructed.
+   * Stubs every API run() calls, with the model returning the summary;
+   * `overrides` replaces individual hosts.
    */
   function stubApis(overrides: Record<string, Route> = {}) {
     return stubFetch({
@@ -108,19 +107,12 @@ describe('BriefingService.run()', () => {
       'newsapi.org': () => json(newsResponse(1)),
       'oauth2.googleapis.com': () => json({ access_token: 'access-token' }),
       'www.googleapis.com': () => json({ items: [] }),
-      'api.anthropic.com': () => json(claudeMessage(summary)),
+      'api.groq.com': () => json(chatCompletion(summary)),
       ...overrides,
     });
   }
 
-  /** Requests the Anthropic SDK made, as parsed JSON bodies. */
-  function claudeRequests(fetchMock: ReturnType<typeof stubFetch>) {
-    return fetchMock.mock.calls
-      .filter(([input]) => new URL(input).host === 'api.anthropic.com')
-      .map(([, init]) => JSON.parse(init?.body as string));
-  }
-
-  it('summarises the day with Claude Haiku and sends it to Telegram', async () => {
+  it('summarises the day with the model and sends it to Telegram', async () => {
     const fetchMock = stubApis();
     const briefing = await createBriefing();
 
@@ -131,8 +123,7 @@ describe('BriefingService.run()', () => {
       expect.objectContaining({ chat_id: '42', text: summary }),
       expect.anything(),
     );
-    const [request] = claudeRequests(fetchMock);
-    expect(request.model).toBe('claude-haiku-5-5');
+    const [request] = chatRequests(fetchMock);
     const prompt = JSON.stringify(request.messages);
     expect(prompt).toContain(
       'Pune: 28°C, clear sky (feels like 30°C, humidity 40%)',
@@ -141,7 +132,7 @@ describe('BriefingService.run()', () => {
     expect(prompt).toContain('No events today');
   });
 
-  it('tells Claude which source failed and still delivers', async () => {
+  it('tells the model which source failed and still delivers', async () => {
     const fetchMock = stubApis({
       'newsapi.org': () => json({ message: 'rate limited' }, 429),
     });
@@ -149,7 +140,7 @@ describe('BriefingService.run()', () => {
 
     await expect(briefing.run()).resolves.toBe(summary);
 
-    const prompt = JSON.stringify(claudeRequests(fetchMock)[0].messages);
+    const prompt = JSON.stringify(chatRequests(fetchMock)[0].messages);
     expect(prompt).toContain('News unavailable');
     expect(prompt).toContain(
       'Pune: 28°C, clear sky (feels like 30°C, humidity 40%)',
@@ -161,14 +152,13 @@ describe('BriefingService.run()', () => {
     );
   });
 
-  it('sends nothing when Claude refuses', async () => {
+  it('sends nothing when the model refuses', async () => {
     stubApis({
-      'api.anthropic.com': () =>
-        json({ ...claudeMessage(''), content: [], stop_reason: 'refusal' }),
+      'api.groq.com': () => json(chatCompletion('', 'content_filter')),
     });
     const briefing = await createBriefing();
 
-    await expect(briefing.run()).rejects.toThrow('refusal');
+    await expect(briefing.run()).rejects.toThrow('content_filter');
     expect(callApi).not.toHaveBeenCalled();
   });
 });

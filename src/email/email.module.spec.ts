@@ -3,7 +3,6 @@ import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
 import { Telegraf, Telegram } from 'telegraf';
 import {
-  CATEGORISE_MODEL,
   category,
   draft,
   gmailMessage,
@@ -21,13 +20,13 @@ import { EmailModule } from './email.module.js';
 const testEnv = {
   TELEGRAM_BOT_TOKEN: '123456:test-token',
   TELEGRAM_CHAT_ID: '42',
-  ANTHROPIC_API_KEY: 'anthropic-key',
+  GROQ_API_KEY: 'groq-key',
   GOOGLE_CLIENT_ID: 'client-id',
   GOOGLE_CLIENT_SECRET: 'client-secret',
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
 };
 
-/** An inbox of one urgent email, which Claude drafts "On it." for. */
+/** An inbox of one urgent email, which the model drafts "On it." for. */
 function stubOneUrgentEmail(createDraft?: () => Response) {
   return stubEmailApis({
     messages: [
@@ -38,8 +37,8 @@ function stubOneUrgentEmail(createDraft?: () => Response) {
         body: 'The API is returning 500s.',
       }),
     ],
-    claude: ({ model }) =>
-      model === CATEGORISE_MODEL ? category('urgent') : draft('On it.'),
+    llm: ({ categorising }) =>
+      categorising ? category('urgent') : draft('On it.'),
     createDraft,
   });
 }
@@ -79,7 +78,7 @@ describe('EmailModule', () => {
     vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => {});
   });
 
-  /** Starts the app. Stub fetch first: the Anthropic client captures it. */
+  /** Starts the app. */
   async function start() {
     const moduleRef = await Test.createTestingModule({
       imports: [
@@ -120,9 +119,8 @@ describe('EmailModule', () => {
           gmailMessage({ id: 'm2', from: 'Ravi <ravi@example.com>' }),
           gmailMessage({ id: 'm3', from: 'Deals <deals@shop.example>' }),
         ],
-        claude: ({ model, messages }) => {
-          const prompt = messages[0].content;
-          if (model !== CATEGORISE_MODEL) {
+        llm: ({ categorising, prompt }) => {
+          if (!categorising) {
             return draft(prompt.includes('Asha') ? 'Hi Asha' : 'Hi Ravi');
           }
           if (prompt.includes('Asha')) return category('urgent');
@@ -156,7 +154,7 @@ describe('EmailModule', () => {
     it('says so when no email needs a reply', async () => {
       fetchMock = stubEmailApis({
         messages: [gmailMessage({ id: 'm1' })],
-        claude: () => category('ignore'),
+        llm: () => category('ignore'),
       });
       await start();
 
@@ -185,7 +183,7 @@ describe('EmailModule', () => {
     it('apologises when Triage fails', async () => {
       fetchMock = stubEmailApis({
         messages: [gmailMessage({ id: 'm1' })],
-        claude: () =>
+        llm: () =>
           json(
             {
               type: 'error',
@@ -238,8 +236,8 @@ describe('EmailModule', () => {
             subject: 'Hello\r\nBcc: attacker@example.com',
           }),
         ],
-        claude: ({ model }) =>
-          model === CATEGORISE_MODEL ? category('urgent') : draft('Hi.'),
+        llm: ({ categorising }) =>
+          categorising ? category('urgent') : draft('Hi.'),
       });
       await start();
       await bot.handleUpdate(commandUpdate(42, '/emails'));

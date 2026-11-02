@@ -6,7 +6,6 @@ export interface Env {
   CHROMA_URL: string;
   TELEGRAM_BOT_TOKEN: string;
   TELEGRAM_CHAT_ID: string;
-  ANTHROPIC_API_KEY: string;
   TZ: string;
   OPENWEATHER_API_KEY: string;
   WEATHER_CITY: string;
@@ -30,7 +29,6 @@ const envSchema = Joi.object<Env>({
   TELEGRAM_CHAT_ID: Joi.string()
     .pattern(/^-?\d+$/)
     .required(),
-  ANTHROPIC_API_KEY: Joi.string().required(),
   // IANA zone; defines "today" for the Briefing's calendar section.
   TZ: Joi.string()
     .custom((value: string, helpers) => {
@@ -51,7 +49,7 @@ const envSchema = Joi.object<Env>({
   // Directory of markdown notes the RAG Ingest reads, searched recursively.
   NOTES_DIR: Joi.string().required(),
   VOYAGE_API_KEY: Joi.string().required(),
-  // Groq's Whisper transcribes Voice Notes sent to the bot.
+  // Groq runs the language model and Whisper, which transcribes Voice Notes.
   GROQ_API_KEY: Joi.string().required(),
   // Markdown checkbox list the Nudger reads for overdue todos.
   TODO_FILE: Joi.string().required(),
