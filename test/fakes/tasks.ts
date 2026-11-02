@@ -27,33 +27,54 @@ export function googleTask(
 
 /**
  * Stubs Google OAuth and a Google Tasks default list holding `tasks`, which
- * insert and patch requests change. With `unavailable`, Google Tasks answers
- * every request with a 503.
+ * insert and patch requests change. With `oauthStatus` or `tasksStatus`,
+ * OAuth or Google Tasks answers every request with that error status.
  */
 export function stubTasksApis({
   tasks = [],
-  unavailable = false,
-}: { tasks?: GoogleTask[]; unavailable?: boolean } = {}) {
+  oauthStatus,
+  tasksStatus,
+}: {
+  tasks?: GoogleTask[];
+  oauthStatus?: number;
+  tasksStatus?: number;
+} = {}) {
   let nextId = 1000;
   const fetchMock = vi.fn((input: string | URL, init?: RequestInit) => {
     const url = new URL(input);
     if (url.host === 'oauth2.googleapis.com') {
-      return Promise.resolve(json({ access_token: 'access-token' }));
+      return Promise.resolve(
+        oauthStatus
+          ? json({ error: 'invalid_grant' }, oauthStatus)
+          : json({ access_token: 'access-token' }),
+      );
     }
     if (url.host !== 'tasks.googleapis.com') {
       throw new Error(`Unexpected request to ${url.host}`);
     }
-    if (unavailable) return Promise.resolve(json({ error: 'down' }, 503));
+    if (tasksStatus)
+      return Promise.resolve(json({ error: 'failed' }, tasksStatus));
 
     const base = '/tasks/v1/lists/@default/tasks';
     const method = init?.method ?? 'GET';
     const body = init?.body ? JSON.parse(init.body as string) : undefined;
     if (url.pathname === base && method === 'GET') {
       const showCompleted = url.searchParams.get('showCompleted') !== 'false';
+      const matching = tasks.filter(
+        (t) => showCompleted || t.status !== 'completed',
+      );
+      // Pages as the real API does: 20 by default, at most 100.
+      const size = Math.min(
+        Number(url.searchParams.get('maxResults') ?? 20),
+        100,
+      );
+      const start = Number(url.searchParams.get('pageToken') ?? 0);
+      const end = start + size;
       return Promise.resolve(
         json({
           kind: 'tasks#tasks',
-          items: tasks.filter((t) => showCompleted || t.status !== 'completed'),
+          items: matching.slice(start, end),
+          ...(end < matching.length && { nextPageToken: String(end) }),
         }),
       );
     }

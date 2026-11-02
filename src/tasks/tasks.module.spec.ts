@@ -91,6 +91,38 @@ describe('TasksModule', () => {
       ]);
     });
 
+    it('lists open subtasks of a completed task last, in their order', async () => {
+      stubTasksApis({
+        tasks: [
+          googleTask(1, 'Trip', { status: 'completed' }),
+          googleTask(3, 'Unpack', { parent: 't1' }),
+          googleTask(2, 'Pay rent'),
+          googleTask(1, 'Expense it', { parent: 't1', id: 't9' }),
+          googleTask(4, 'Call Asha'),
+        ],
+      });
+
+      await send('/task list');
+
+      expect(sentTexts()).toEqual([
+        '1. Pay rent\n2. Call Asha\n3. Expense it\n4. Unpack',
+      ]);
+    });
+
+    it('lists every open task, however many pages Google returns', async () => {
+      stubTasksApis({
+        tasks: Array.from({ length: 250 }, (_, i) =>
+          googleTask(i + 1, `Task ${i + 1}`),
+        ),
+      });
+
+      await send('/task list');
+
+      const lines = sentTexts().join('\n').split('\n');
+      expect(lines).toHaveLength(250);
+      expect(lines.at(-1)).toBe('250. Task 250');
+    });
+
     it('says so when there are no open tasks', async () => {
       stubTasksApis({
         tasks: [googleTask(1, 'Old chore', { status: 'completed' })],
@@ -130,7 +162,7 @@ describe('TasksModule', () => {
   it.each(['/task list', '/task add Buy milk'])(
     'apologises for %j when Google Tasks is unavailable',
     async (command) => {
-      stubTasksApis({ unavailable: true });
+      stubTasksApis({ tasksStatus: 503 });
 
       await send(command);
 
@@ -143,7 +175,7 @@ describe('TasksModule', () => {
   it('apologises for /task done when Google Tasks becomes unavailable', async () => {
     stubTasksApis({ tasks: [googleTask(1, 'Buy milk')] });
     await send('/task list');
-    stubTasksApis({ unavailable: true });
+    stubTasksApis({ tasksStatus: 503 });
 
     await send('/task done 1');
 
@@ -151,6 +183,23 @@ describe('TasksModule', () => {
       "Sorry, I couldn't reach Google Tasks. Try again later.",
     );
   });
+
+  it.each([
+    ['the refresh token is revoked', { oauthStatus: 400 }],
+    ['the token lacks the tasks scope', { tasksStatus: 403 }],
+    ['the token is rejected', { tasksStatus: 401 }],
+  ])(
+    "says to fix the credentials when %s, since retrying won't help",
+    async (_, failure) => {
+      stubTasksApis(failure);
+
+      await send('/task list');
+
+      expect(sentTexts()).toEqual([
+        'Google Tasks refused my access. Check that GOOGLE_REFRESH_TOKEN is valid and has the tasks scope.',
+      ]);
+    },
+  );
 
   describe('/task done', () => {
     it('completes task n from the last /task list and confirms', async () => {
@@ -199,6 +248,18 @@ describe('TasksModule', () => {
         );
       },
     );
+
+    it('points to /task list when the task was deleted since it was listed', async () => {
+      const { tasks } = stubTasksApis({ tasks: [googleTask(1, 'Buy milk')] });
+      await send('/task list');
+      tasks.splice(0);
+
+      await send('/task done 1');
+
+      expect(sentTexts().at(-1)).toBe(
+        'That task is no longer in Google Tasks. Send /task list to see your tasks.',
+      );
+    });
 
     it('points to /task list when nothing has been listed yet', async () => {
       const { tasks } = stubTasksApis({ tasks: [googleTask(1, 'Buy milk')] });

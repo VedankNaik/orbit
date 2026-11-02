@@ -1,9 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
-import { googleAccessToken } from '../google/access-token.js';
-import { getJson } from '../http/get-json.js';
-import { withTimeout } from '../http/with-timeout.js';
+import { googleRequest, googleToken } from '../google/google-api.js';
+import { HttpError } from '../http/get-json.js';
 
 /** A Task in the user's default Google Tasks list. */
 export interface Task {
@@ -23,12 +22,13 @@ interface TaskResponse {
 interface ListResponse {
   // Omitted entirely when the list is empty.
   items?: TaskResponse[];
+  // Present while more pages remain.
+  nextPageToken?: string;
 }
 
 const TASKS_API = 'https://tasks.googleapis.com/tasks/v1/lists/@default/tasks';
-// The API's maximum page size; more open tasks than this are left off.
-const LIST_LIMIT = 100;
-const FETCH_TIMEOUT_MS = 10_000;
+// The API's maximum page size.
+const PAGE_SIZE = 100;
 
 /** Reads and changes the user's default Google Tasks list. */
 @Injectable()
@@ -37,63 +37,81 @@ export class GoogleTasksService {
 
   /** The open tasks, in the order Google Tasks shows them. */
   async open(): Promise<Task[]> {
-    const url = new URL(TASKS_API);
-    url.searchParams.set('showCompleted', 'false');
-    url.searchParams.set('maxResults', String(LIST_LIMIT));
-    const { items = [] } = await this.request<ListResponse>(url);
+    const token = await googleToken(this.config);
+    const items: TaskResponse[] = [];
+    let pageToken: string | undefined;
+    do {
+      const url = new URL(TASKS_API);
+      url.searchParams.set('showCompleted', 'false');
+      url.searchParams.set('maxResults', String(PAGE_SIZE));
+      if (pageToken) url.searchParams.set('pageToken', pageToken);
+      const page = await googleRequest<ListResponse>(url, token);
+      items.push(...(page.items ?? []));
+      pageToken = page.nextPageToken;
+    } while (pageToken);
     return inListOrder(items);
   }
 
   /** Creates an open task titled `title`, first in the list. */
   async add(title: string): Promise<void> {
-    await this.request(new URL(TASKS_API), {
+    await googleRequest(new URL(TASKS_API), await googleToken(this.config), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ title }),
     });
   }
 
-  /** Marks the task with id `id` completed. */
-  async complete(id: string): Promise<void> {
-    await this.request(new URL(`${TASKS_API}/${encodeURIComponent(id)}`), {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ status: 'completed' }),
-    });
-  }
-
-  /** Calls the Google Tasks API, giving each request its own time limit. */
-  private async request<T>(url: URL, init: RequestInit = {}) {
-    const token = await withTimeout(FETCH_TIMEOUT_MS, (signal) =>
-      googleAccessToken(this.config, signal),
-    );
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${token}`);
-    return withTimeout(FETCH_TIMEOUT_MS, (signal) =>
-      getJson<T>(url, { ...init, headers, signal }),
-    );
+  /**
+   * Marks the task with id `id` completed. Returns false if it no longer
+   * exists, say because it was deleted in Google Tasks.
+   */
+  async complete(id: string): Promise<boolean> {
+    try {
+      await googleRequest(
+        new URL(`${TASKS_API}/${encodeURIComponent(id)}`),
+        await googleToken(this.config),
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ status: 'completed' }),
+        },
+      );
+      return true;
+    } catch (err) {
+      if (err instanceof HttpError && err.status === 404) return false;
+      throw err;
+    }
   }
 }
 
 /**
  * `items` in the order Google Tasks shows them, which the API doesn't return
  * them in: top-level tasks by position, each followed by its subtasks by
- * position. A subtask whose parent isn't open counts as top-level.
+ * position. Subtasks whose parent isn't open come last as top-level tasks:
+ * a position only orders siblings, so they have no place among the rest.
  */
 function inListOrder(items: TaskResponse[]): Task[] {
+  const compare = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
   const byPosition = (a: TaskResponse, b: TaskResponse) =>
-    a.position < b.position ? -1 : a.position > b.position ? 1 : 0;
+    compare(a.position, b.position);
   const ids = new Set(items.map((item) => item.id));
-  const isTopLevel = (item: TaskResponse) =>
-    !item.parent || !ids.has(item.parent);
-  return items
-    .filter(isTopLevel)
-    .sort(byPosition)
-    .flatMap((parent) => [
-      { id: parent.id, title: parent.title, subtask: false },
-      ...items
-        .filter((item) => item.parent === parent.id)
-        .sort(byPosition)
-        .map(({ id, title }) => ({ id, title, subtask: true })),
-    ]);
+  const subtasksOf = (parentId: string) =>
+    items
+      .filter((item) => item.parent === parentId)
+      .sort(byPosition)
+      .map(({ id, title }) => ({ id, title, subtask: true }));
+  const orphans = items
+    .filter((item) => item.parent && !ids.has(item.parent))
+    .sort((a, b) => compare(a.parent, b.parent) || byPosition(a, b))
+    .map(({ id, title }) => ({ id, title, subtask: false }));
+  return [
+    ...items
+      .filter((item) => !item.parent)
+      .sort(byPosition)
+      .flatMap(({ id, title }) => [
+        { id, title, subtask: false },
+        ...subtasksOf(id),
+      ]),
+    ...orphans,
+  ];
 }

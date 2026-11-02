@@ -1,9 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
-import { googleAccessToken } from '../google/access-token.js';
-import { getJson } from '../http/get-json.js';
-import { withTimeout } from '../http/with-timeout.js';
+import { googleRequest, googleToken } from '../google/google-api.js';
 
 /** An unread Gmail message, as Triage reads it. */
 export interface Email {
@@ -42,7 +40,6 @@ interface ListResponse {
 const GMAIL_API = 'https://gmail.googleapis.com/gmail/v1/users/me';
 const UNREAD_QUERY = 'is:unread in:inbox';
 const UNREAD_LIMIT = 10;
-const FETCH_TIMEOUT_MS = 10_000;
 
 /** Reads the user's Gmail and saves drafts to it, through the Gmail API. */
 @Injectable()
@@ -51,16 +48,16 @@ export class GmailService {
 
   /** The 10 most recent unread inbox emails, newest first. */
   async unread(): Promise<Email[]> {
-    const token = await this.accessToken();
+    const token = await googleToken(this.config);
     const url = new URL(`${GMAIL_API}/messages`);
     url.searchParams.set('q', UNREAD_QUERY);
     url.searchParams.set('maxResults', String(UNREAD_LIMIT));
-    const { messages = [] } = await this.request<ListResponse>(url, token);
+    const { messages = [] } = await googleRequest<ListResponse>(url, token);
 
     return Promise.all(
       messages.map(async ({ id }) =>
         toEmail(
-          await this.request<MessageResponse>(
+          await googleRequest<MessageResponse>(
             new URL(`${GMAIL_API}/messages/${id}?format=full`),
             token,
           ),
@@ -74,9 +71,9 @@ export class GmailService {
    * creates a draft: Orbit never sends email.
    */
   async createDraft(email: Email, body: string): Promise<void> {
-    await this.request(
+    await googleRequest(
       new URL(`${GMAIL_API}/drafts`),
-      await this.accessToken(),
+      await googleToken(this.config),
       {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -87,21 +84,6 @@ export class GmailService {
           },
         }),
       },
-    );
-  }
-
-  private accessToken(): Promise<string> {
-    return withTimeout(FETCH_TIMEOUT_MS, (signal) =>
-      googleAccessToken(this.config, signal),
-    );
-  }
-
-  /** Calls the Gmail API, giving each request its own time limit. */
-  private request<T>(url: URL, token: string, init: RequestInit = {}) {
-    const headers = new Headers(init.headers);
-    headers.set('Authorization', `Bearer ${token}`);
-    return withTimeout(FETCH_TIMEOUT_MS, (signal) =>
-      getJson<T>(url, { ...init, headers, signal }),
     );
   }
 }
