@@ -7,6 +7,7 @@ import { TelegramModule } from './telegram/telegram.module.js';
 import { BriefingModule } from './briefing/briefing.module.js';
 import { RagModule } from './rag/rag.module.js';
 import { EmailModule } from './email/email.module.js';
+import { TasksModule } from './tasks/tasks.module.js';
 
 @Module({
   imports: [
@@ -17,6 +18,7 @@ import { EmailModule } from './email/email.module.js';
     BriefingModule,
     RagModule,
     EmailModule,
+    TasksModule,
   ],
 })
 export class AppModule {}

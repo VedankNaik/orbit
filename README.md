@@ -46,6 +46,14 @@ Send the `/emails` Command to run Triage on your 10 most recent unread inbox ema
 
 Orbit never sends email. Pending drafts live in memory, so a restart forgets them; run `/emails` again.
 
+## Tasks
+
+The `/task` Command works on your default Google Tasks list:
+
+- `/task list` sends your open Tasks, numbered, with subtasks indented under their parent.
+- `/task add <text>` creates a Task at the top of the list.
+- `/task done <n>` completes Task `n` from the last `/task list`. The numbers stay put until you list again, even after adding a Task; a restart forgets them.
+
 ## n8n workflows
 
 Each n8n workflow is a Trigger, kept in [n8n/](n8n/) as exported JSON. On every `docker compose up`, the `n8n-import` service imports and publishes every workflow in [n8n/](n8n/) before n8n starts, so edits made in the n8n editor are overwritten. To change a workflow, edit it in the editor, then export it over the committed file:

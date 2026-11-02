@@ -36,11 +36,11 @@ A Claude-generated reply to an incoming Gmail message, surfaced in Telegram and 
 
 ## Task
 
-A todo item that lives in Google Tasks. Orbit can read, create, update, and complete tasks via Telegram commands (`/task add`, `/task done <n>`).
+A todo item that lives in the user's default Google Tasks list. Orbit can list, create and complete Tasks via the `/task list`, `/task add <text>` and `/task done <n>` Commands.
 
 ## Command
 
-A Telegram message beginning with `/` that triggers an on-demand action in Orbit. Day-one commands: `/briefing`, `/ask <question>`, `/emails`, `/task add <text>`, `/task done <n>`.
+A Telegram message beginning with `/` that triggers an on-demand action in Orbit. Day-one commands: `/briefing`, `/ask <question>`, `/emails`, `/task list`, `/task add <text>`, `/task done <n>`.
 
 ## Trigger
 
