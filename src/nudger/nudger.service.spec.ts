@@ -223,6 +223,33 @@ describe('NudgerService', () => {
       ]);
     });
 
+    it('ignores items whose date is not a real date', async () => {
+      stubGoogle();
+      await writeFile(
+        todoFile,
+        '- [ ] Ship 2026-13-01\n- [ ] Pay 2026-02-30\n- [ ] Call 2026-00-10\n',
+      );
+
+      await nudger.check();
+
+      expect(sentTexts()).toEqual([]);
+    });
+
+    it('alerts on each of two identical items', async () => {
+      stubGoogle();
+      await writeFile(
+        todoFile,
+        '- [ ] Water plants 2026-11-01\n- [ ] Water plants 2026-11-01\n',
+      );
+
+      await nudger.check();
+
+      expect(sentTexts()).toEqual([
+        'Overdue todo: Water plants 2026-11-01',
+        'Overdue todo: Water plants 2026-11-01',
+      ]);
+    });
+
     it('alerts on it apart from a Google Task with the same title', async () => {
       stubGoogle({
         tasks: [googleTask(1, 'Pay rent', { due: '2026-11-01T00:00:00.000Z' })],

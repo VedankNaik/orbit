@@ -3,10 +3,11 @@ import { ConfigService } from '@nestjs/config';
 import Anthropic from '@anthropic-ai/sdk';
 import { finishedOutput } from '../anthropic/finished-output.js';
 import type { Env } from '../config/env.validation.js';
-import { googleAccessToken } from '../google/access-token.js';
+import { calendarEvents, clockTime, eventTitle } from '../google/calendar.js';
 import { getJson } from '../http/get-json.js';
 import { withTimeout } from '../http/with-timeout.js';
 import { TelegramService } from '../telegram/telegram.service.js';
+import { todayIn } from '../time/today.js';
 
 /** Raw text for each Briefing section, or "<Section> unavailable". */
 export interface BriefingData {
@@ -23,15 +24,6 @@ interface WeatherResponse {
 
 interface NewsResponse {
   articles: { title: string; source: { name: string } }[];
-}
-
-interface CalendarResponse {
-  items: {
-    summary?: string;
-    // Timed events carry dateTime; all-day events carry date only.
-    start: { dateTime?: string; date?: string };
-    end?: { dateTime?: string; date?: string };
-  }[];
 }
 
 const NEWS_QUERY = 'AI OR tech OR "software engineering"';
@@ -176,32 +168,14 @@ export class BriefingService {
 
   private async loadCalendar(signal: AbortSignal): Promise<string> {
     const timeZone = this.config.get('TZ', { infer: true });
-    const accessToken = await googleAccessToken(this.config, signal);
-
-    const url = new URL(
-      'https://www.googleapis.com/calendar/v3/calendars/primary/events',
-    );
     const { timeMin, timeMax } = todayBounds(timeZone);
-    url.searchParams.set('timeMin', timeMin);
-    url.searchParams.set('timeMax', timeMax);
-    url.searchParams.set('singleEvents', 'true');
-    url.searchParams.set('orderBy', 'startTime');
-
-    const { items } = await getJson<CalendarResponse>(url, {
-      headers: { Authorization: `Bearer ${accessToken}` },
-      signal,
-    });
+    const items = await calendarEvents(this.config, timeMin, timeMax, signal);
     if (!items.length) return 'No events today';
 
-    const timeFormat = new Intl.DateTimeFormat('en-GB', {
-      timeZone,
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    });
+    const timeFormat = clockTime(timeZone);
     return items
       .map((event) => {
-        const title = event.summary ?? '(No title)';
+        const title = eventTitle(event);
         if (!event.start.dateTime || !event.end?.dateTime) {
           return `All day: ${title}`;
         }
@@ -220,8 +194,7 @@ export class BriefingService {
  */
 function todayBounds(timeZone: string): { timeMin: string; timeMax: string } {
   const now = new Date();
-  // en-CA formats as YYYY-MM-DD.
-  const today = new Intl.DateTimeFormat('en-CA', { timeZone }).format(now);
+  const today = todayIn(timeZone);
   const tomorrow = new Date(`${today}T00:00:00Z`);
   tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
 

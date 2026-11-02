@@ -2,18 +2,11 @@ import { readFile } from 'node:fs/promises';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { Env } from '../config/env.validation.js';
-import { googleRequest, googleToken } from '../google/google-api.js';
+import { calendarEvents, clockTime, eventTitle } from '../google/calendar.js';
+import { withTimeout } from '../http/with-timeout.js';
 import { GoogleTasksService } from '../tasks/google-tasks.service.js';
 import { TelegramService } from '../telegram/telegram.service.js';
-
-interface EventsResponse {
-  items: {
-    id: string;
-    summary?: string;
-    // Timed events carry dateTime; all-day events carry date only.
-    start: { dateTime?: string; date?: string };
-  }[];
-}
+import { todayIn } from '../time/today.js';
 
 /** Something to alert on: `key` identifies it so it's alerted only once. */
 interface Alert {
@@ -26,8 +19,8 @@ interface Alert {
   forgetAt?: number;
 }
 
-const CALENDAR_API =
-  'https://www.googleapis.com/calendar/v3/calendars/primary/events';
+// Bounds the Calendar fetch, so a hung API can't stall the check.
+const FETCH_TIMEOUT_MS = 10_000;
 // How far ahead a meeting is alerted.
 const MEETING_LEAD_MS = 15 * 60_000;
 // An unchecked checkbox item ("- [ ] text" or "* [ ] text"), capturing its text.
@@ -114,25 +107,16 @@ export class NudgerService {
 
   private async meetingAlerts(): Promise<Alert[]> {
     const now = Date.now();
-    const url = new URL(CALENDAR_API);
-    url.searchParams.set('timeMin', new Date(now).toISOString());
-    url.searchParams.set(
-      'timeMax',
-      new Date(now + MEETING_LEAD_MS).toISOString(),
-    );
-    url.searchParams.set('singleEvents', 'true');
-    url.searchParams.set('orderBy', 'startTime');
-    const { items } = await googleRequest<EventsResponse>(
-      url,
-      await googleToken(this.config),
+    const items = await withTimeout(FETCH_TIMEOUT_MS, (signal) =>
+      calendarEvents(
+        this.config,
+        new Date(now).toISOString(),
+        new Date(now + MEETING_LEAD_MS).toISOString(),
+        signal,
+      ),
     );
 
-    const timeFormat = new Intl.DateTimeFormat('en-GB', {
-      timeZone: this.timeZone(),
-      hour: '2-digit',
-      minute: '2-digit',
-      hourCycle: 'h23',
-    });
+    const timeFormat = clockTime(this.timeZone());
     return items.flatMap((event) => {
       // All-day events have no start time to warn ahead of.
       if (!event.start.dateTime) return [];
@@ -144,7 +128,7 @@ export class NudgerService {
         {
           key: `event:${event.id}`,
           forgetAt: start.getTime(),
-          text: `Meeting in ${minutes} min: ${event.summary ?? '(No title)'} at ${timeFormat.format(start)}`,
+          text: `Meeting in ${minutes} min: ${eventTitle(event)} at ${timeFormat.format(start)}`,
         },
       ];
     });
@@ -171,11 +155,15 @@ export class NudgerService {
       this.config.get('TODO_FILE', { infer: true }),
       'utf8',
     );
+    // Times each text has been seen, so identical items get their own keys.
+    const seen = new Map<string, number>();
     return markdown.split(/\r?\n/).flatMap((line) => {
       const text = line.match(OPEN_TODO)?.[1];
       const due = text?.match(TODO_DATE)?.[1];
-      if (!text || !due || due >= today) return [];
-      return [{ key: `todo:${text}`, text: `Overdue todo: ${text}` }];
+      if (!text || !due || !isRealDay(due) || due >= today) return [];
+      const n = (seen.get(text) ?? 0) + 1;
+      seen.set(text, n);
+      return [{ key: `todo:${n}:${text}`, text: `Overdue todo: ${text}` }];
     });
   }
 
@@ -183,13 +171,15 @@ export class NudgerService {
     return this.config.get('TZ', { infer: true });
   }
 
-  /** Today's date in TZ, as YYYY-MM-DD. */
   private today(): string {
-    // en-CA formats as YYYY-MM-DD.
-    return new Intl.DateTimeFormat('en-CA', {
-      timeZone: this.timeZone(),
-    }).format(new Date());
+    return todayIn(this.timeZone());
   }
+}
+
+/** Whether a YYYY-MM-DD date exists, unlike 2026-02-30. */
+function isRealDay(day: string): boolean {
+  const date = new Date(`${day}T00:00:00Z`);
+  return !isNaN(date.getTime()) && date.toISOString().startsWith(day);
 }
 
 /** A YYYY-MM-DD date as "1 Nov". */
