@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { Logger, type INestApplication } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
 import { ConfigModule } from '@nestjs/config';
+import { ScheduleModule } from '@nestjs/schedule';
 import { Telegraf, Telegram } from 'telegraf';
 import {
   calendarEvent,
@@ -58,9 +59,11 @@ describe('NudgerService', () => {
               GOOGLE_REFRESH_TOKEN: 'refresh-token',
               TZ: 'Asia/Kolkata',
               TODO_FILE: todoFile,
+              NUDGER_INTERVAL_MINUTES: 5,
             }),
           ],
         }),
+        ScheduleModule.forRoot(),
         NudgerModule,
       ],
     }).compile();

@@ -6,7 +6,7 @@ A structured Telegram message delivered at 8am IST containing three sections: We
 
 ## Nudger
 
-The module that monitors Google Calendar, Google Tasks and a markdown todo file, then sends proactive Telegram alerts when a meeting is starting in 15 minutes or a Task or todo is overdue. Each meeting is alerted once; each overdue Task or todo once a day.
+The module that checks Google Calendar, Google Tasks and a markdown todo file every few minutes, then sends proactive Telegram alerts when a meeting is starting in 15 minutes or a Task or todo is overdue. Each meeting is alerted once; each overdue Task or todo once a day.
 
 ## Todo
 

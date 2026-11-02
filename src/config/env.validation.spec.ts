@@ -61,4 +61,23 @@ describe('validateEnv', () => {
       'TZ',
     );
   });
+
+  it('defaults NUDGER_INTERVAL_MINUTES to 5', () => {
+    expect(validateEnv(validEnv)).toMatchObject({ NUDGER_INTERVAL_MINUTES: 5 });
+  });
+
+  it('coerces NUDGER_INTERVAL_MINUTES to a number', () => {
+    expect(
+      validateEnv({ ...validEnv, NUDGER_INTERVAL_MINUTES: '2' }),
+    ).toMatchObject({ NUDGER_INTERVAL_MINUTES: 2 });
+  });
+
+  it.each(['0', '-1', '1.5', '16', 'abc'])(
+    'rejects a NUDGER_INTERVAL_MINUTES of %s',
+    (value) => {
+      expect(() =>
+        validateEnv({ ...validEnv, NUDGER_INTERVAL_MINUTES: value }),
+      ).toThrow('NUDGER_INTERVAL_MINUTES');
+    },
+  );
 });
