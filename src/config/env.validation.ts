@@ -15,6 +15,7 @@ export interface Env {
   GOOGLE_REFRESH_TOKEN: string;
   NOTES_DIR: string;
   VOYAGE_API_KEY: string;
+  TODO_FILE: string;
 }
 
 const envSchema = Joi.object<Env>({
@@ -46,6 +47,8 @@ const envSchema = Joi.object<Env>({
   // Directory of markdown notes the RAG Ingest reads, searched recursively.
   NOTES_DIR: Joi.string().required(),
   VOYAGE_API_KEY: Joi.string().required(),
+  // Markdown checkbox list the Nudger reads for overdue todos.
+  TODO_FILE: Joi.string().required(),
 }).unknown(true);
 
 export function validateEnv(raw: Record<string, unknown>): Env {

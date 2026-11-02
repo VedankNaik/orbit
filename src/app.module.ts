@@ -8,6 +8,7 @@ import { BriefingModule } from './briefing/briefing.module.js';
 import { RagModule } from './rag/rag.module.js';
 import { EmailModule } from './email/email.module.js';
 import { TasksModule } from './tasks/tasks.module.js';
+import { NudgerModule } from './nudger/nudger.module.js';
 
 @Module({
   imports: [
@@ -19,6 +20,7 @@ import { TasksModule } from './tasks/tasks.module.js';
     RagModule,
     EmailModule,
     TasksModule,
+    NudgerModule,
   ],
 })
 export class AppModule {}

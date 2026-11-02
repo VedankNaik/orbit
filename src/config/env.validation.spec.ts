@@ -15,6 +15,7 @@ const validEnv = {
   GOOGLE_REFRESH_TOKEN: 'refresh-token',
   NOTES_DIR: '/notes',
   VOYAGE_API_KEY: 'voyage-key',
+  TODO_FILE: '/todo.md',
 };
 
 describe('validateEnv', () => {

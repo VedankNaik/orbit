@@ -6,7 +6,12 @@ A structured Telegram message delivered at 8am IST containing three sections: We
 
 ## Nudger
 
-The module that monitors Google Tasks and a markdown todo file, then sends proactive Telegram alerts when a meeting is starting in 15 minutes or a task is overdue.
+The module that monitors Google Calendar, Google Tasks and a markdown todo file, then sends proactive Telegram alerts when a meeting is starting in 15 minutes or a Task or todo is overdue. Each meeting is alerted once; each overdue Task or todo once a day.
+
+## Todo
+
+An unchecked checkbox item (`- [ ] text`) in the markdown todo file at `TODO_FILE`. It's overdue once a `YYYY-MM-DD` date in its text has passed. Read-only, and a separate list from Tasks: Orbit never merges or syncs the two.
+_Avoid_: task (that's a Google Tasks item)
 
 ## RAG Query
 

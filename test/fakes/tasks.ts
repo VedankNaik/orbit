@@ -8,6 +8,8 @@ export interface GoogleTask {
   /** Orders siblings: lexicographically, as Google's zero-padded strings. */
   position: string;
   parent?: string;
+  /** The due date at midnight UTC, as Google stores it: it keeps no time. */
+  due?: string;
 }
 
 /** An open task, positioned in the order the tasks are given. */

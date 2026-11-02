@@ -14,12 +14,14 @@ services:
     environment:
       CHROMA_URL: http://chroma:8000
       NOTES_DIR: /notes
+      TODO_FILE: /todo.md
       # Fixed inside the network so n8n workflows can call http://orbit:3000.
       PORT: 3000
     ports:
       - "${PORT}:3000"
     volumes:
       - ${NOTES_DIR:?NOTES_DIR must be set in .env}:/notes:ro
+      - ${TODO_FILE:?TODO_FILE must be set in .env}:/todo.md:ro
     depends_on:
       - chroma
     healthcheck:

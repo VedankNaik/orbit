@@ -10,6 +10,8 @@ export interface Task {
   title: string;
   /** Whether it's nested under the task before it. */
   subtask: boolean;
+  /** The day it's due, as YYYY-MM-DD, if it has a due date. */
+  due?: string;
 }
 
 interface TaskResponse {
@@ -17,6 +19,8 @@ interface TaskResponse {
   title: string;
   position: string;
   parent?: string;
+  // RFC 3339 at midnight UTC: Google Tasks keeps only the date.
+  due?: string;
 }
 
 interface ListResponse {
@@ -92,6 +96,15 @@ export class GoogleTasksService {
  */
 function inListOrder(items: TaskResponse[]): Task[] {
   const compare = (a = '', b = '') => (a < b ? -1 : a > b ? 1 : 0);
+  const toTask = (
+    { id, title, due }: TaskResponse,
+    subtask: boolean,
+  ): Task => ({
+    id,
+    title,
+    subtask,
+    ...(due && { due: due.slice(0, 10) }),
+  });
   const byPosition = (a: TaskResponse, b: TaskResponse) =>
     compare(a.position, b.position);
   const ids = new Set(items.map((item) => item.id));
@@ -99,19 +112,16 @@ function inListOrder(items: TaskResponse[]): Task[] {
     items
       .filter((item) => item.parent === parentId)
       .sort(byPosition)
-      .map(({ id, title }) => ({ id, title, subtask: true }));
+      .map((item) => toTask(item, true));
   const orphans = items
     .filter((item) => item.parent && !ids.has(item.parent))
     .sort((a, b) => compare(a.parent, b.parent) || byPosition(a, b))
-    .map(({ id, title }) => ({ id, title, subtask: false }));
+    .map((item) => toTask(item, false));
   return [
     ...items
       .filter((item) => !item.parent)
       .sort(byPosition)
-      .flatMap(({ id, title }) => [
-        { id, title, subtask: false },
-        ...subtasksOf(id),
-      ]),
+      .flatMap((item) => [toTask(item, false), ...subtasksOf(item.id)]),
     ...orphans,
   ];
 }

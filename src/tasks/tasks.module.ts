@@ -8,6 +8,7 @@ import { TasksService } from './tasks.service.js';
 @Module({
   imports: [TelegramModule],
   providers: [GoogleTasksService, TasksService],
+  exports: [GoogleTasksService],
 })
 export class TasksModule implements OnModuleInit {
   constructor(
